@@ -1,0 +1,30 @@
+[
+  {
+    "id": "gang-scheduler-notes",
+    "title": "Co-Scheduling HPC Threads in the Linux Kernel",
+    "summary": "Notes on building a custom gang scheduling class with IPI synchronization, per-CPU state, and custom runqueues.",
+    "tags": [
+      "Linux Kernel",
+      "C",
+      "HPC"
+    ],
+    "readTime": "4 min read",
+    "createdAt": "2026-04-12T10:00:00.000Z",
+    "updatedAt": "2026-04-12T10:00:00.000Z",
+    "content": "## Why Gang Scheduling Matters\n\nWhen parallel HPC threads communicate through fine-grained barriers, descheduling even one worker stalls the rest of the group.\n\n## Core Design\n\n- Registered a dedicated scheduling class with custom `enqueue_task`, `dequeue_task`, and `pick_next_task` callbacks.\n- Exposed `sys_register_gang`, `sys_exit_gang`, and `sys_list` system calls to manage gang membership.\n- Used inter-processor interrupts (IPIs) and per-CPU variables to trigger coordinated context switches across cores.\n\n```c\nint schedule_gang(struct gang_rq *rq) {\n  smp_call_function(sync_gang_ipi, rq, 1);\n  return pick_next_gang(rq);\n}\n```\n\n## Takeaway\n\nKeeping lock contention minimal inside the hot path matters far more than clever bookkeeping structures."
+  },
+  {
+    "id": "mcp-eval-framework-notes",
+    "title": "Evaluating Multi-Server MCP Agents with LLM-as-a-Judge",
+    "summary": "Practical lessons from scoring tool selection, argument accuracy, and groundedness across document attachments.",
+    "tags": [
+      "GenAI",
+      "MCP",
+      "Python"
+    ],
+    "readTime": "3 min read",
+    "createdAt": "2026-08-18T14:30:00.000Z",
+    "updatedAt": "2026-08-18T14:30:00.000Z",
+    "content": "## Breaking Down Agent Quality\n\nA single final-answer score hides where multi-tool agents actually fail. Splitting evaluation into three layers makes regressions obvious:\n\n- **Tool Correctness:** Did the agent choose the right server and tool for the user query?\n- **Argument Correctness:** Were schema types, filters, and parameters extracted accurately?\n- **Groundedness:** Does the final response stay faithful to retrieved tool outputs and attached documents?\n\n## Practical Tip\n\nRun deterministic schema checks before calling an LLM judge. It cuts evaluation latency and catches silent argument mismatches immediately."
+  }
+]

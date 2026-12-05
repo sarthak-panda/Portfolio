@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sarthak-panda-portfolio
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: GITHUB_USERNAME
+        value: sarthak-panda
+      - key: BLOG_ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      # Optional: mount a Render Persistent Disk at /var/data and set DATA_DIR=/var/data
+      # Optional: add GITHUB_TOKEN for higher GitHub API rate limits

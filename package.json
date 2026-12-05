@@ -1,0 +1,12 @@
+{
+  "name": "sarthak-panda-portfolio",
+  "version": "1.2.0",
+  "description": "Interactive animated portfolio for Sarthak Panda with live GitHub activity and admin-managed blog",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
