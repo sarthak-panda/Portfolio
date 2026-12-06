@@ -226,7 +226,6 @@
   }
 
   // Fine traces connect the four stations to the shared backplane.
-  const accentHex = Object.values(colors);
   const stationX = { systems: -5.25, gpu: -1.75, network: 1.75, ai: 5.25 };
   for (const [index, entry] of STATIONS.entries()) {
     const x = stationX[entry.id];
@@ -298,7 +297,6 @@
     const tileMaterial = new THREE.MeshStandardMaterial({ color: 0x6d5a9d, roughness: 0.36, metalness: 0.45, emissive: 0x281e45, emissiveIntensity: 0.8 });
     const columns = 9, rows = 9, tiles = new THREE.InstancedMesh(tileGeometry, tileMaterial, columns * rows);
     const dummy = new THREE.Object3D();
-    const color = new THREE.Color();
     const tileData = [];
     let k = 0;
     for (let row = 0; row < rows; row++) for (let col = 0; col < columns; col++) {
@@ -314,7 +312,7 @@
     const fanRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.035, 8, 44), material(0xc7b8ff, 0.3, 0.7, 0x6b4bd3, 0.45));
     fanRing.position.set(0, 0.44, 0);
     model.add(fanRing);
-    refs.gpu = { model, tiles, tileData, color, fanRing, rows, columns };
+    refs.gpu = { model, tiles, tileData, fanRing, rows, columns };
   }
 
   function buildNetwork(group, refs) {
@@ -563,9 +561,8 @@
     dust.rotation.y = time * 0.012;
   }
 
-  let lastTime = 0;
   function draw() {
-    updateCamera(1);
+    updateCamera(reducedMotion ? 1 : 0.09);
     renderer.render(scene, camera);
   }
 
