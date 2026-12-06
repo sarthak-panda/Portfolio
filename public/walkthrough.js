@@ -285,7 +285,7 @@
         box(model, [0.07, 0.035, 0.045], material(0x9eb5aa, 0.24, 0.88), [side * 0.58, 0.51, i * 0.105]);
       }
     }
-    refs.systems = { model, cores, ring: group.children.find((child) => child.geometry?.type === 'TorusGeometry') };
+    refs.systems = { model, cores };
   }
 
   function buildGpu(group, refs) {
@@ -387,8 +387,9 @@
     group.position.set(stationX[entry.id], 0, 0);
     group.userData.stationId = entry.id;
     world.add(group);
-    stationBase(group, colors[entry.id], i);
+    const stationRing = stationBase(group, colors[entry.id], i);
     builders[entry.id](group, stationRefs);
+    stationRefs[entry.id].ring = stationRing;
     group.traverse((object) => {
       if (object.isMesh || object.isSprite) {
         object.userData.stationId = entry.id;
@@ -442,6 +443,12 @@
       goalRadius = window.innerWidth < 680 ? 7.3 : 6.5;
     }
     stationButtons.forEach((button) => button.classList.toggle('is-active', button.dataset.labSelect === id));
+    Object.entries(stationRefs).forEach(([stationId, refs]) => {
+      const active = stationId === id;
+      refs.ring.material.opacity = active ? 0.98 : 0.24;
+      refs.ring.scale.setScalar(active ? 1.055 : 1);
+      refs.group.scale.setScalar(active ? 1.025 : 1);
+    });
     draw();
   }
 
@@ -518,10 +525,12 @@
 
     const gpu = stationRefs.gpu;
     const tempColor = new THREE.Color();
+    const gpuBaseColor = new THREE.Color(0x55427d);
+    const gpuHighlightColor = new THREE.Color(0xc2a7ff);
     gpu.tileData.forEach(({ row, col, index }) => {
       const wave = (Math.sin((col * 0.7 + row * 0.36) - time * 3.0) + 1) * 0.5;
       const edge = Math.max(0, 1 - Math.abs(col - ((time * 2.2) % 9)) / 2.1);
-      tempColor.set(0x55427d).lerp(new THREE.Color(0xc2a7ff), Math.max(wave * 0.38, edge));
+      tempColor.copy(gpuBaseColor).lerp(gpuHighlightColor, Math.max(wave * 0.38, edge));
       gpu.tiles.setColorAt(index, tempColor);
     });
     if (gpu.tiles.instanceColor) gpu.tiles.instanceColor.needsUpdate = true;
@@ -599,7 +608,7 @@
     window.addEventListener('resize', renderSize, { passive: true });
   }
 
-  updateDetails('systems');
   renderSize();
+  choose('systems', false);
   if (!reducedMotion) start();
 })();
