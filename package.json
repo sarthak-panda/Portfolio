@@ -1,10 +1,13 @@
 {
   "name": "sarthak-panda-portfolio",
-  "version": "1.2.0",
-  "description": "Interactive animated portfolio for Sarthak Panda with live GitHub activity and admin-managed blog",
+  "version": "2.0.0",
+  "description": "Interactive animated portfolio for Sarthak Panda with live GitHub activity and a Markdown + LaTeX blog",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "hash-password": "node scripts/hash-password.js",
+    "totp-setup": "node scripts/totp-setup.js",
+    "test": "node scripts/test.js"
   },
   "engines": {
     "node": ">=20.0.0"

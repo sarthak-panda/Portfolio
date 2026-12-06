@@ -5,6 +5,8 @@ WORKDIR /app
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 COPY package.json server.js ./
+COPY lib ./lib
+COPY scripts ./scripts
 COPY seed ./seed
 COPY data ./data
 COPY public ./public

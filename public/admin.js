@@ -1,0 +1,510 @@
+(function () {
+  'use strict';
+  const app = document.getElementById('app');
+  const toastEl = document.getElementById('toast');
+  const { render, escapeHtml } = window.SPMarkdown;
+
+  const icons = {
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  };
+
+  /* ---------------- helpers ---------------- */
+  let toastTimer;
+  function toast(msg, isError) {
+    toastEl.textContent = msg;
+    toastEl.className = `toast show${isError ? ' error' : ''}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 2600);
+  }
+
+  class AuthError extends Error {}
+
+  async function api(url, { method = 'GET', json, body, headers = {} } = {}) {
+    const h = { Accept: 'application/json', 'X-Requested-With': 'sp-admin', ...headers };
+    let payload = body;
+    if (json !== undefined) { h['Content-Type'] = 'application/json'; payload = JSON.stringify(json); }
+    const res = await fetch(url, { method, headers: h, body: payload, credentials: 'same-origin' });
+    let data = null;
+    try { data = await res.json(); } catch { /* non-json */ }
+    if (res.status === 401 && !url.startsWith('/api/auth/')) throw new AuthError('Your session has expired. Please sign in again.');
+    if (!res.ok) {
+      const err = new Error((data && data.error) || `Request failed (${res.status})`);
+      err.status = res.status; err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  const fmtDate = (iso) => new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  const $ = (sel, el = document) => el.querySelector(sel);
+
+  function confirmDialog(title, text, okLabel) {
+    return new Promise((resolve) => {
+      const d = document.createElement('dialog');
+      d.className = 'confirm';
+      d.innerHTML = `<h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p><div class="row"><button class="btn-secondary btn-sm" value="cancel">Cancel</button><button class="btn-danger btn-sm" value="ok">${escapeHtml(okLabel)}</button></div>`;
+      document.body.appendChild(d);
+      d.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (b) d.close(b.value);
+      });
+      d.addEventListener('close', () => { resolve(d.returnValue === 'ok'); d.remove(); });
+      d.showModal();
+    });
+  }
+
+  /* ==========================================================================
+     Sign in
+     ========================================================================== */
+  function showLogin(status, notice) {
+    document.title = 'Sign in | Sarthak Panda';
+    window.onbeforeunload = null;
+    const unavailable = !status.configured;
+    app.innerHTML = `
+      <div class="auth-wrap">
+        <div class="auth-card">
+          <div class="auth-brand">
+            <div class="auth-logo">SP<span>.</span></div>
+            <div><small>Dashboard</small><strong>Sarthak Panda</strong></div>
+          </div>
+          <h1>Sign in</h1>
+          <p class="auth-sub">${unavailable ? 'Sign-in is currently unavailable.' : 'Enter your credentials to manage posts.'}</p>
+          <div id="auth-error-slot">${notice ? errorHtml(notice) : ''}</div>
+          <form id="login-form" novalidate ${unavailable ? 'hidden' : ''}>
+            <div class="field">
+              <label for="username">Username</label>
+              <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <div class="input-wrap">
+                <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
+                <button type="button" class="reveal-btn" id="reveal" aria-label="Show password">${icons.eye}</button>
+              </div>
+            </div>
+            ${status.totpRequired ? `
+            <div class="field">
+              <label for="code">Authentication code</label>
+              <input class="input code-input" id="code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" autocomplete="one-time-code" placeholder="000000" required />
+            </div>` : ''}
+            <button class="btn-primary btn-block" id="login-btn" type="submit">Sign in</button>
+          </form>
+          <div class="auth-foot">${icons.lock}<span>Protected session &bull; <a href="/" style="color:var(--cyan)">Back to site</a></span></div>
+        </div>
+      </div>`;
+    if (unavailable) return;
+
+    const form = $('#login-form');
+    const pw = $('#password');
+    $('#reveal').addEventListener('click', (e) => {
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      e.currentTarget.innerHTML = show ? icons.eyeOff : icons.eye;
+      e.currentTarget.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      pw.focus();
+    });
+
+    let busy = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const username = $('#username').value.trim();
+      const password = pw.value;
+      const code = status.totpRequired ? $('#code').value.replace(/\s+/g, '') : undefined;
+      form.querySelectorAll('.input').forEach((i) => i.classList.remove('invalid'));
+      if (!username || !password || (status.totpRequired && code.length !== 6)) {
+        setError(!username || !password ? 'Enter your username and password.' : 'Enter the 6-digit code from your authenticator app.');
+        (!username ? $('#username') : !password ? pw : $('#code')).classList.add('invalid');
+        return;
+      }
+      busy = true;
+      const btn = $('#login-btn');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Signing in…';
+      setError('');
+      try {
+        await api('/api/auth/login', { method: 'POST', json: { username, password, code } });
+        pw.value = '';
+        boot();
+      } catch (err) {
+        busy = false;
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+        if (err.status === 429) {
+          const secs = (err.data && err.data.retryAfter) || 0;
+          setError(`Too many attempts. Try again in ${secs > 90 ? Math.ceil(secs / 60) + ' minutes' : secs + ' seconds'}.`);
+        } else {
+          setError(err.message);
+          if (err.data && err.data.field === 'code') { $('#code').classList.add('invalid'); $('#code').select(); }
+          else { pw.classList.add('invalid'); pw.select(); }
+        }
+      }
+    });
+  }
+
+  function errorHtml(msg) { return `<div class="auth-error" role="alert">${icons.alert}<span>${escapeHtml(msg)}</span></div>`; }
+  function setError(msg) { const slot = $('#auth-error-slot'); if (slot) slot.innerHTML = msg ? errorHtml(msg) : ''; }
+
+  /* ==========================================================================
+     Dashboard
+     ========================================================================== */
+  async function signOut() {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    location.hash = '';
+    boot();
+  }
+
+  function barHtml(title, rightHtml) {
+    return `<div class="admin-bar"><div class="left"><a class="auth-logo" href="/" aria-label="Back to site" style="text-decoration:none">SP<span>.</span></a><h1>${title}</h1></div><div class="right">${rightHtml}</div></div>`;
+  }
+
+  async function showDashboard() {
+    document.title = 'Posts | Dashboard';
+    window.onbeforeunload = null;
+    app.innerHTML = `<div class="admin-shell">${barHtml('Posts', '')}<div class="blog-loading">Loading…</div></div>`;
+    let posts;
+    try { posts = (await api('/api/admin/blogs')).posts; } catch (err) { return handleFatal(err); }
+
+    const rows = posts.map((p) => `
+      <div class="post-row" data-id="${escapeHtml(p.id)}">
+        ${p.coverImage ? `<img class="post-thumb" src="${escapeHtml(p.coverImage)}" alt="" />` : '<div class="post-thumb"></div>'}
+        <div class="t"><strong>${escapeHtml(p.title)}</strong><span>${fmtDate(p.createdAt)} &bull; ${escapeHtml(p.readTime || '')}</span></div>
+        <span class="status-chip ${p.published ? 'pub' : 'draft'}">${p.published ? 'Published' : 'Draft'}</span>
+        <div class="row-actions">
+          <a class="icon-btn" href="/blog/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">View</a>
+          <button class="icon-btn" data-act="edit">Edit</button>
+          <button class="icon-btn danger" data-act="delete">Delete</button>
+        </div>
+      </div>`).join('');
+
+    app.innerHTML = `
+      <div class="admin-shell">
+        ${barHtml('Posts', `
+          <a class="btn-secondary" href="/blog" target="_blank" rel="noopener">View blog</a>
+          <button class="btn-secondary" id="export">Export backup</button>
+          <button class="btn-primary" id="new">+ New post</button>
+          <button class="btn-secondary" id="signout">Sign out</button>`)}
+        <div class="panel post-table">
+          ${posts.length ? rows : '<div class="empty-panel"><strong>No posts yet</strong>Write your first article with Markdown and LaTeX.</div>'}
+        </div>
+      </div>`;
+
+    $('#new').addEventListener('click', () => { location.hash = '#new'; });
+    $('#signout').addEventListener('click', signOut);
+    $('#export').addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/admin/export', { credentials: 'same-origin' });
+        if (!res.ok) throw new Error();
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'blogs.json';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      } catch { toast('Export failed', true); }
+    });
+    $('.post-table').addEventListener('click', onRowClick);
+    function onRowClick(e) {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const row = btn.closest('.post-row');
+      const id = row.dataset.id;
+      if (btn.dataset.act === 'edit') { location.hash = `#edit/${encodeURIComponent(id)}`; return; }
+      const title = $('strong', row).textContent;
+      confirmDialog('Delete this post?', `“${title}” will be permanently removed.`, 'Delete').then(async (ok) => {
+        if (!ok) return;
+        try { await api(`/api/blogs/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Post deleted'); showDashboard(); }
+        catch (err) { handleFatal(err); }
+      });
+    }
+  }
+
+  /* ==========================================================================
+     Editor
+     ========================================================================== */
+  async function showEditor(id) {
+    window.onbeforeunload = null;
+    let post = { title: '', summary: '', tags: [], content: '', coverImage: '', published: true };
+    if (id) {
+      app.innerHTML = `<div class="admin-shell">${barHtml('Edit post', '')}<div class="blog-loading">Loading…</div></div>`;
+      try { post = (await api(`/api/blogs/${encodeURIComponent(id)}`)).post; }
+      catch (err) { if (err instanceof AuthError) return handleFatal(err); toast('Post not found', true); location.hash = ''; return; }
+    }
+    document.title = `${id ? 'Edit' : 'New'} post | Dashboard`;
+
+    app.innerHTML = `
+      <div class="admin-shell">
+        ${barHtml(id ? 'Edit post' : 'New post', `
+          <button class="btn-secondary" id="back">&larr; All posts</button>
+          <button class="btn-secondary" id="signout">Sign out</button>`)}
+        <div class="mobile-tabs" id="mtabs">
+          <button class="chip on" data-pane="write">Write</button>
+          <button class="chip" data-pane="preview">Preview</button>
+        </div>
+        <div class="editor-grid" id="grid" data-pane="write">
+          <section class="panel editor-col">
+            <div class="editor-meta">
+              <div class="field wide"><label for="f-title">Title</label>
+                <input class="input" id="f-title" maxlength="140" placeholder="A clear, specific title" /></div>
+              <div class="field"><label for="f-tags">Tags</label>
+                <input class="input" id="f-tags" placeholder="Linux, CUDA, Systems" /></div>
+              <div class="field"><label for="f-status">Status</label>
+                <select class="input select" id="f-status"><option value="1">Published</option><option value="0">Draft (hidden)</option></select></div>
+              <div class="field wide"><label for="f-summary">Summary</label>
+                <input class="input" id="f-summary" maxlength="240" placeholder="One sentence shown on the blog card (optional)" /></div>
+              <div class="field wide"><label>Cover image</label>
+                <div class="cover-box" id="cover-box"></div></div>
+            </div>
+            <div class="field" style="margin-bottom:0"><label for="f-content">Content</label>
+              <div class="toolbar" id="toolbar" role="toolbar" aria-label="Formatting">
+                <button type="button" data-fmt="h2" title="Heading">H</button>
+                <button type="button" data-fmt="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+                <button type="button" data-fmt="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+                <button type="button" data-fmt="code" title="Inline code">&lt;/&gt;</button>
+                <button type="button" data-fmt="codeblock" title="Code block">{ }</button>
+                <span class="sep"></span>
+                <button type="button" data-fmt="ul" title="Bullet list">&bull;</button>
+                <button type="button" data-fmt="ol" title="Numbered list">1.</button>
+                <button type="button" data-fmt="quote" title="Quote">&ldquo;</button>
+                <button type="button" data-fmt="link" title="Link (Ctrl+K)">Link</button>
+                <button type="button" data-fmt="image" title="Upload image">Image</button>
+                <span class="sep"></span>
+                <button type="button" data-fmt="imath" title="Inline math">$x$</button>
+                <button type="button" data-fmt="dmath" title="Display equation">$$</button>
+              </div>
+              <textarea class="textarea" id="f-content" spellcheck="true" placeholder="Write in Markdown. Use $E = mc^2$ for inline math, and $$ ... $$ for display equations. Drag &amp; drop or paste images."></textarea>
+            </div>
+            <p class="help-line">Math uses LaTeX: <code>$a^2 + b^2 = c^2$</code> inline or a <code>$$ … $$</code> block. Use <code>\$</code> for a literal dollar sign. Images can be dropped or pasted straight into the editor (PNG, JPEG, WebP, GIF, up to 6&nbsp;MB).</p>
+            <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+            <div class="editor-actions">
+              <span class="dirty-note" id="dirty"></span>
+              <span class="spacer"></span>
+              <button class="btn-secondary" id="cancel" type="button">Cancel</button>
+              <button class="btn-primary" id="save" type="button">${id ? 'Save changes' : 'Create post'}</button>
+            </div>
+          </section>
+          <aside class="panel preview-col" aria-label="Live preview">
+            <div class="preview-label"><span>Live preview</span><span id="pv-time"></span></div>
+            <div id="preview"></div>
+          </aside>
+        </div>
+      </div>`;
+
+    const el = {
+      title: $('#f-title'), tags: $('#f-tags'), status: $('#f-status'), summary: $('#f-summary'),
+      content: $('#f-content'), cover: $('#cover-box'), file: $('#file-input'), preview: $('#preview'), dirty: $('#dirty'),
+    };
+    el.title.value = post.title || '';
+    el.tags.value = (post.tags || []).join(', ');
+    el.status.value = post.published === false ? '0' : '1';
+    el.summary.value = post.summary || '';
+    el.content.value = post.content || '';
+    let cover = post.coverImage || '';
+    let dirty = false;
+    let currentId = id;
+
+    const markDirty = () => {
+      if (!dirty) { dirty = true; el.dirty.textContent = 'Unsaved changes'; window.onbeforeunload = () => 'You have unsaved changes.'; }
+    };
+
+    /* ----- preview ----- */
+    let pvTimer;
+    function drawPreview() {
+      const tags = el.tags.value.split(',').map((t) => t.trim()).filter(Boolean);
+      el.preview.innerHTML = `
+        <article class="article-col" style="max-width:none">
+          <header class="article-head">
+            <h1>${escapeHtml(el.title.value || 'Untitled post')}</h1>
+            ${el.summary.value ? `<p class="article-lede">${escapeHtml(el.summary.value)}</p>` : ''}
+            ${tags.length ? `<div class="tags">${tags.map((t, i) => `<span class="tag ${['tag-cyan', 'tag-crimson', 'tag-emerald', 'tag-slate'][i % 4]}">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+          </header>
+          ${cover ? `<img class="article-cover" src="${escapeHtml(cover)}" alt="" />` : ''}
+          <div class="prose">${render(el.content.value) || '<p style="color:var(--text-muted)">Nothing to preview yet.</p>'}</div>
+        </article>`;
+    }
+    const schedulePreview = () => { clearTimeout(pvTimer); pvTimer = setTimeout(drawPreview, 160); };
+    [el.title, el.tags, el.summary, el.content].forEach((i) => i.addEventListener('input', () => { markDirty(); schedulePreview(); }));
+    el.status.addEventListener('change', markDirty);
+
+    /* ----- cover ----- */
+    function drawCover() {
+      el.cover.innerHTML = cover
+        ? `<img src="${escapeHtml(cover)}" alt="Cover preview" />
+           <div><div class="hint">Shown on the blog card and above the article.</div>
+           <div class="row"><button type="button" class="icon-btn" id="cover-change">Replace</button><button type="button" class="icon-btn danger" id="cover-remove">Remove</button></div></div>`
+        : `<div><div class="hint">Drop an image here, or choose a file. Recommended 16:9.</div>
+           <div class="row"><button type="button" class="icon-btn" id="cover-change">Upload cover</button></div></div>`;
+      $('#cover-change', el.cover).addEventListener('click', () => pickImage((url) => { cover = url; markDirty(); drawCover(); drawPreview(); }));
+      const rm = $('#cover-remove', el.cover);
+      if (rm) rm.addEventListener('click', () => { cover = ''; markDirty(); drawCover(); drawPreview(); });
+    }
+
+    /* ----- uploads ----- */
+    async function uploadFile(file) {
+      if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { toast('Use a PNG, JPEG, WebP or GIF image', true); return null; }
+      if (file.size > 6 * 1024 * 1024) { toast('Image is larger than 6 MB', true); return null; }
+      toast('Uploading image…');
+      try {
+        const { url } = await api('/api/admin/uploads', { method: 'POST', body: file, headers: { 'Content-Type': file.type } });
+        toast('Image uploaded');
+        return url;
+      } catch (err) { if (err instanceof AuthError) { handleFatal(err); return null; } toast(err.message, true); return null; }
+    }
+    function pickImage(cb) {
+      el.file.onchange = async () => {
+        const f = el.file.files[0]; el.file.value = '';
+        if (f) { const url = await uploadFile(f); if (url) cb(url); }
+      };
+      el.file.click();
+    }
+    function insertAtCursor(text) {
+      const ta = el.content;
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      ta.setRangeText(text, s, e, 'end');
+      ta.focus();
+      markDirty(); schedulePreview();
+    }
+    async function handleFiles(files) {
+      for (const f of files) {
+        const url = await uploadFile(f);
+        if (url) insertAtCursor(`\n\n![${f.name.replace(/\.[^.]+$/, '').replace(/[\[\]]/g, '')}](${url})\n\n`);
+      }
+    }
+    // drag/drop + paste into the editor
+    ['dragenter', 'dragover'].forEach((ev) => el.content.addEventListener(ev, (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.content.classList.add('drag'); } }));
+    ['dragleave', 'drop'].forEach((ev) => el.content.addEventListener(ev, () => el.content.classList.remove('drag')));
+    el.content.addEventListener('drop', (e) => { const f = [...(e.dataTransfer?.files || [])].filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); handleFiles(f); } });
+    el.content.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); handleFiles(f); } });
+    // drag/drop onto the cover box
+    ['dragenter', 'dragover'].forEach((ev) => el.cover.addEventListener(ev, (e) => { e.preventDefault(); el.cover.classList.add('drag'); }));
+    ['dragleave', 'drop'].forEach((ev) => el.cover.addEventListener(ev, () => el.cover.classList.remove('drag')));
+    el.cover.addEventListener('drop', async (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f) { const url = await uploadFile(f); if (url) { cover = url; markDirty(); drawCover(); drawPreview(); } } });
+
+    /* ----- toolbar ----- */
+    function wrap(before, after, placeholder) {
+      const ta = el.content;
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      const sel = ta.value.slice(s, e) || placeholder;
+      ta.setRangeText(before + sel + after, s, e, 'end');
+      ta.setSelectionRange(s + before.length, s + before.length + sel.length);
+      ta.focus(); markDirty(); schedulePreview();
+    }
+    function linePrefix(prefix) {
+      const ta = el.content;
+      const s = ta.selectionStart, e = ta.selectionEnd;
+      const start = ta.value.lastIndexOf('\n', s - 1) + 1;
+      const block = ta.value.slice(start, e) || 'Item';
+      let n = 0;
+      const out = block.split('\n').map((l) => (prefix === '1. ' ? `${++n}. ` : prefix) + l).join('\n');
+      ta.setRangeText(out, start, e, 'end');
+      ta.focus(); markDirty(); schedulePreview();
+    }
+    const formats = {
+      h2: () => linePrefix('## '),
+      bold: () => wrap('**', '**', 'bold text'),
+      italic: () => wrap('*', '*', 'italic text'),
+      code: () => wrap('`', '`', 'code'),
+      codeblock: () => wrap('\n```\n', '\n```\n', 'code here'),
+      ul: () => linePrefix('- '),
+      ol: () => linePrefix('1. '),
+      quote: () => linePrefix('> '),
+      link: () => wrap('[', '](https://)', 'link text'),
+      image: () => pickImage((url) => insertAtCursor(`\n\n![Describe the image](${url})\n\n`)),
+      imath: () => wrap('$', '$', 'x^2'),
+      dmath: () => wrap('\n$$\n', '\n$$\n', '\\int_0^\\infty e^{-x^2}\\,dx = \\tfrac{\\sqrt{\\pi}}{2}'),
+    };
+    $('#toolbar').addEventListener('click', (e) => { const b = e.target.closest('[data-fmt]'); if (b) formats[b.dataset.fmt](); });
+    el.content.addEventListener('keydown', (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); formats.bold(); }
+      else if (mod && e.key.toLowerCase() === 'i') { e.preventDefault(); formats.italic(); }
+      else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); formats.link(); }
+      else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); insertAtCursor('  '); }
+    });
+
+    /* ----- save ----- */
+    let saving = false;
+    async function save() {
+      if (saving) return;
+      const title = el.title.value.trim();
+      const content = el.content.value.trim();
+      if (!title || !content) { toast('Add a title and some content first', true); (title ? el.content : el.title).focus(); return; }
+      saving = true;
+      const btn = $('#save');
+      const label = btn.textContent;
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Saving…';
+      const payload = { title, content, summary: el.summary.value.trim(), tags: el.tags.value, coverImage: cover, published: el.status.value === '1' };
+      try {
+        const res = currentId
+          ? await api(`/api/blogs/${encodeURIComponent(currentId)}`, { method: 'PUT', json: payload })
+          : await api('/api/blogs', { method: 'POST', json: payload });
+        currentId = res.post.id;
+        dirty = false; window.onbeforeunload = null; el.dirty.textContent = 'Saved';
+        history.replaceState(null, '', `#edit/${encodeURIComponent(currentId)}`);
+        toast(payload.published ? 'Saved and published' : 'Draft saved');
+        btn.textContent = 'Save changes';
+      } catch (err) {
+        if (err instanceof AuthError) return handleFatal(err);
+        toast(err.message, true);
+        btn.textContent = label;
+      } finally { saving = false; btn.disabled = false; }
+    }
+    $('#save').addEventListener('click', save);
+    document.addEventListener('keydown', function onKey(e) {
+      if (!document.body.contains($('#save'))) { document.removeEventListener('keydown', onKey); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+    });
+
+    /* ----- navigation ----- */
+    async function leave() {
+      if (dirty && !(await confirmDialog('Discard changes?', 'You have unsaved changes that will be lost.', 'Discard'))) return;
+      dirty = false; window.onbeforeunload = null; location.hash = '';
+    }
+    $('#back').addEventListener('click', leave);
+    $('#cancel').addEventListener('click', leave);
+    $('#signout').addEventListener('click', async () => {
+      if (dirty && !(await confirmDialog('Sign out?', 'You have unsaved changes that will be lost.', 'Sign out'))) return;
+      dirty = false; window.onbeforeunload = null; signOut();
+    });
+    $('#mtabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pane]');
+      if (!b) return;
+      $('#grid').dataset.pane = b.dataset.pane;
+      $('#mtabs').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
+      if (b.dataset.pane === 'preview') drawPreview();
+    });
+
+    drawCover(); drawPreview();
+    if (!id) el.title.focus();
+  }
+
+  /* ==========================================================================
+     Boot / routing
+     ========================================================================== */
+  function handleFatal(err) {
+    if (err instanceof AuthError) { boot(err.message); return; }
+    toast(err.message || 'Something went wrong', true);
+  }
+
+  async function boot(notice) {
+    let status;
+    try { status = await api('/api/auth/status'); }
+    catch { app.innerHTML = '<div class="blog-empty-state">Could not reach the server. Please refresh.</div>'; return; }
+    if (!status.authenticated) return showLogin(status, typeof notice === 'string' ? notice : '');
+    route();
+  }
+
+  function route() {
+    const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+    if (h === 'new') return showEditor(null);
+    const m = h.match(/^edit\/([A-Za-z0-9_-]+)$/);
+    if (m) return showEditor(m[1]);
+    return showDashboard();
+  }
+
+  window.addEventListener('hashchange', () => { if (!$('.auth-card')) route(); });
+  boot();
+})();

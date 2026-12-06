@@ -4,21 +4,40 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const sec = require('./lib/security');
 
+/* ==========================================================================
+   Configuration
+   ========================================================================== */
 const PORT = Number(process.env.PORT) || 10000;
 const HOST = '0.0.0.0';
+const IS_PROD = process.env.NODE_ENV === 'production';
 const GITHUB_USER = process.env.GITHUB_USERNAME || 'sarthak-panda';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
-const ADMIN_PASSWORD = process.env.BLOG_ADMIN_PASSWORD || 'change-me-on-render';
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`sp-blog:${ADMIN_PASSWORD}`).digest('hex');
+
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || 'admin').trim();
+const ADMIN_TOTP_SECRET = (process.env.ADMIN_TOTP_SECRET || '').replace(/\s+/g, '');
+// Preferred: ADMIN_PASSWORD_HASH (see `npm run hash-password`).
+// Back-compat: BLOG_ADMIN_PASSWORD is hashed in memory at startup.
+let adminPasswordHash = process.env.ADMIN_PASSWORD_HASH || '';
+const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64');
+
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SEED_BLOGS_FILE = path.join(__dirname, 'seed', 'blogs.json');
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
 const BLOGS_FILE = path.join(DATA_DIR, 'blogs.json');
-const SESSION_COOKIE = 'sp_admin_session';
-const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // 7 days
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const MAX_BODY_BYTES = 256 * 1024; // 256 KB
+const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
+
+const SESSION_COOKIE = 'sp_session';
+const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;      // 12 h of inactivity
+const SESSION_ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days hard limit
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_JSON_BYTES = 512 * 1024;
+const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
+const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY !== '0' : IS_PROD;
+
+const sessions = sec.createSessionStore({ idleMs: SESSION_IDLE_MS, absoluteMs: SESSION_ABSOLUTE_MS });
+const loginLimiter = sec.createLoginLimiter();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -30,31 +49,80 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.ico': 'image/x-icon',
   '.pdf': 'application/pdf',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
-let githubCache = {
-  data: null,
-  fetchedAt: 0,
+const IMAGE_TYPES = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
 };
 
-function ensureBlogStore() {
+let githubCache = { data: null, fetchedAt: 0 };
+
+/* ==========================================================================
+   Security headers
+   ========================================================================== */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: https:",
+  "connect-src 'self' https://api.github.com https://github-contributions-api.jogruber.de",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+};
+
+function setSecurityHeaders(req, res) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+}
+
+function isHttps(req) {
+  return Boolean(req.socket.encrypted) || (TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https');
+}
+
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (fwd) return fwd;
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+/* ==========================================================================
+   Blog storage
+   ========================================================================== */
+function ensureStores() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   if (!fs.existsSync(BLOGS_FILE)) {
-    if (fs.existsSync(SEED_BLOGS_FILE)) {
-      fs.copyFileSync(SEED_BLOGS_FILE, BLOGS_FILE);
-    } else {
-      fs.writeFileSync(BLOGS_FILE, '[]\n', 'utf-8');
-    }
+    if (fs.existsSync(SEED_BLOGS_FILE)) fs.copyFileSync(SEED_BLOGS_FILE, BLOGS_FILE);
+    else fs.writeFileSync(BLOGS_FILE, '[]\n', 'utf-8');
   }
 }
 
 function readBlogs() {
-  ensureBlogStore();
+  ensureStores();
   try {
-    const raw = fs.readFileSync(BLOGS_FILE, 'utf-8');
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(fs.readFileSync(BLOGS_FILE, 'utf-8'));
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -62,11 +130,13 @@ function readBlogs() {
 }
 
 function writeBlogs(posts) {
-  ensureBlogStore();
-  const tmpFile = `${BLOGS_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(posts, null, 2) + '\n', 'utf-8');
-  fs.renameSync(tmpFile, BLOGS_FILE);
+  ensureStores();
+  const tmp = `${BLOGS_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(posts, null, 2) + '\n', 'utf-8');
+  fs.renameSync(tmp, BLOGS_FILE);
 }
+
+const isPublished = (p) => p.published !== false;
 
 function slugify(text) {
   const base = String(text || '')
@@ -79,101 +149,149 @@ function slugify(text) {
 }
 
 function estimateReadTime(content) {
-  const words = String(content || '').trim().split(/\s+/).filter(Boolean).length;
-  const mins = Math.max(1, Math.round(words / 200));
-  return `${mins} min read`;
+  const words = String(content || '').replace(/\$\$[\s\S]*?\$\$/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+  return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
-function safeEqualText(a, b) {
-  const hashA = crypto.createHash('sha256').update(String(a)).digest();
-  const hashB = crypto.createHash('sha256').update(String(b)).digest();
-  return crypto.timingSafeEqual(hashA, hashB);
+function sanitizeTags(rawTags) {
+  const list = Array.isArray(rawTags) ? rawTags : String(rawTags || '').split(',');
+  return list.map((t) => String(t).trim().slice(0, 24)).filter(Boolean).slice(0, 6);
 }
 
-function createSessionToken() {
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
-  const payload = Buffer.from(JSON.stringify({ role: 'admin', exp })).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
+/** Only our own uploads or absolute https images may be used as a cover. */
+function sanitizeImageUrl(raw) {
+  const url = String(raw || '').trim();
+  if (!url) return '';
+  if (/^\/uploads\/[a-f0-9]{24}\.(png|jpg|webp|gif)$/.test(url)) return url;
+  if (/^https:\/\/[^\s"'<>]+$/i.test(url) && url.length < 500) return url;
+  return '';
 }
 
-function parseCookies(req) {
-  const header = req.headers.cookie || '';
-  const map = {};
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx === -1) continue;
-    const key = part.slice(0, idx).trim();
-    const val = part.slice(idx + 1).trim();
-    if (key) map[key] = decodeURIComponent(val);
-  }
-  return map;
+function listItem(p) {
+  const { content, ...rest } = p; // eslint-disable-line no-unused-vars
+  return { ...rest, published: isPublished(p) };
 }
 
-function isAdminAuthenticated(req) {
-  const cookies = parseCookies(req);
-  const token = cookies[SESSION_COOKIE];
-  if (!token || !token.includes('.')) return false;
-  const [payload, sig] = token.split('.');
-  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  if (!safeEqualText(sig, expectedSig)) return false;
+function normalizePostInput(body) {
+  const title = String(body.title || '').trim().slice(0, 140);
+  const content = String(body.content || '').trim();
+  if (!title || !content) return { error: 'Title and content are required' };
+  const plain = content.replace(/```[\s\S]*?```/g, ' ').replace(/\$\$[\s\S]*?\$\$/g, ' ').replace(/[#`*_>\-\n$!\[\]()]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return {
+    value: {
+      title,
+      content,
+      summary: String(body.summary || '').trim().slice(0, 240) || plain.slice(0, 160),
+      tags: sanitizeTags(body.tags),
+      readTime: String(body.readTime || '').trim().slice(0, 24) || estimateReadTime(content),
+      coverImage: sanitizeImageUrl(body.coverImage),
+      published: body.published !== false,
+    },
+  };
+}
+
+/** Removes uploaded files that no post references (keeps anything newer than 1 h for drafts in progress). */
+function pruneUploads() {
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8'));
-    return data.role === 'admin' && typeof data.exp === 'number' && data.exp > Math.floor(Date.now() / 1000);
-  } catch {
-    return false;
-  }
+    const referenced = readBlogs().map((p) => `${p.coverImage || ''}\n${p.content || ''}`).join('\n');
+    for (const name of fs.readdirSync(UPLOADS_DIR)) {
+      const file = path.join(UPLOADS_DIR, name);
+      const age = Date.now() - fs.statSync(file).mtimeMs;
+      if (age > 60 * 60 * 1000 && !referenced.includes(`/uploads/${name}`)) fs.unlinkSync(file);
+    }
+  } catch { /* best effort */ }
 }
 
-function buildCookieHeader(value, maxAgeSec, req) {
-  const isHttps = req.headers['x-forwarded-proto'] === 'https';
-  const parts = [
-    `${SESSION_COOKIE}=${encodeURIComponent(value)}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${maxAgeSec}`,
-  ];
-  if (isHttps) parts.push('Secure');
-  return parts.join('; ');
-}
-
-function readJsonBody(req) {
+/* ==========================================================================
+   HTTP helpers
+   ========================================================================== */
+function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         reject(new Error('PAYLOAD_TOO_LARGE'));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf-8').trim();
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch {
-        reject(new Error('INVALID_JSON'));
-      }
-    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
 }
 
+async function readJsonBody(req) {
+  const buf = await readBody(req, MAX_JSON_BYTES);
+  try {
+    const raw = buf.toString('utf-8').trim();
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new Error('INVALID_JSON');
+  }
+}
+
 function sendJson(res, status, obj, extraHeaders = {}) {
-  const body = JSON.stringify(obj);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
     ...extraHeaders,
   });
-  res.end(body);
+  res.end(JSON.stringify(obj));
 }
 
+function parseCookies(req) {
+  const map = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key) {
+      try { map[key] = decodeURIComponent(part.slice(idx + 1).trim()); } catch { /* ignore */ }
+    }
+  }
+  return map;
+}
+
+function sessionCookie(value, maxAgeSec, req) {
+  const parts = [`${SESSION_COOKIE}=${encodeURIComponent(value)}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSec}`];
+  if (isHttps(req)) parts.push('Secure');
+  return parts.join('; ');
+}
+
+const getSessionId = (req) => parseCookies(req)[SESSION_COOKIE] || '';
+const isAdmin = (req) => sessions.validate(getSessionId(req));
+
+/** CSRF defence in depth: custom header + same-origin check on every state-changing request. */
+function passesCsrf(req) {
+  if (req.headers['x-requested-with'] !== 'sp-admin') return false;
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      const host = req.headers['x-forwarded-host'] && TRUST_PROXY ? req.headers['x-forwarded-host'] : req.headers.host;
+      if (new URL(origin).host !== host) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sniffImage(buf) {
+  if (buf.length > 12 && buf[0] === 0x89 && buf.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (buf.length > 6 && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6))) return 'gif';
+  return null;
+}
+
+const escapeAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/* ==========================================================================
+   Live GitHub proxy
+   ========================================================================== */
 async function fetchJson(url, headers = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 7000);
@@ -279,220 +397,293 @@ async function getGitHubData() {
   return payload;
 }
 
-function sanitizeTags(rawTags) {
-  const list = Array.isArray(rawTags)
-    ? rawTags
-    : String(rawTags || '').split(',');
-  return list
-    .map((t) => String(t).trim().slice(0, 24))
-    .filter(Boolean)
-    .slice(0, 5);
+
+/* ==========================================================================
+   Static files & page routes
+   ========================================================================== */
+function sendFile(req, res, filePath, extraHeaders = {}) {
+  fs.stat(filePath, (err, stats) => {
+    if (err || !stats.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const etag = `W/"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
+    const headers = {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.html' || ext === '.js' || ext === '.css' ? 'no-cache' : 'public, max-age=86400',
+      ETag: etag,
+      ...extraHeaders,
+    };
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
+    fs.createReadStream(filePath).pipe(res);
+  });
 }
 
-function serveStatic(reqPath, res) {
-  const cleanPath = decodeURIComponent(reqPath.split('?')[0]);
+function serveStatic(req, res, urlPath) {
+  let cleanPath;
+  try { cleanPath = decodeURIComponent(urlPath); } catch { cleanPath = '/'; }
   const target = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
   const resolved = path.resolve(PUBLIC_DIR, target);
-
-  if (!resolved.startsWith(PUBLIC_DIR)) {
+  if (resolved !== PUBLIC_DIR && !resolved.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
+  sendFile(req, res, resolved);
+}
 
-  fs.stat(resolved, (err, stats) => {
-    if (err || !stats.isFile()) {
-      const fallback = path.join(PUBLIC_DIR, 'index.html');
-      fs.readFile(fallback, (fbErr, data) => {
-        if (fbErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-          res.end('Not Found');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(data);
-      });
-      return;
-    }
-
-    const ext = path.extname(resolved).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=3600';
-
-    res.writeHead(200, {
-      'Content-Type': contentType,
-      'Cache-Control': cacheControl,
-      'X-Content-Type-Options': 'nosniff',
-    });
-    fs.createReadStream(resolved).pipe(res);
+function serveNotFoundPage(res) {
+  fs.readFile(path.join(PUBLIC_DIR, '404.html'), (err, data) => {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(err ? 'Not Found' : data);
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
-  const method = req.method || 'GET';
-
-  // Health check for Render
-  if (urlPath === '/health' && method === 'GET') {
-    return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()) });
-  }
-
-  // Live GitHub proxy
-  if (urlPath === '/api/github' && method === 'GET') {
-    try {
-      const data = await getGitHubData();
-      return sendJson(res, 200, data, { 'Cache-Control': 'public, max-age=180' });
-    } catch {
-      return sendJson(res, 502, { error: 'GitHub fetch failed', live: false });
+function servePostPage(res, postId) {
+  fs.readFile(path.join(PUBLIC_DIR, 'blog.html'), 'utf-8', (err, html) => {
+    if (err) return serveNotFoundPage(res);
+    const post = postId ? readBlogs().find((p) => p.id === postId && isPublished(p)) : null;
+    if (postId && !post) return serveNotFoundPage(res);
+    let out = html;
+    if (post) {
+      const title = `${post.title} | Sarthak Panda`;
+      out = out
+        .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeAttr(title)}</title>`)
+        .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${escapeAttr(post.summary)}" />`)
+        .replace('</head>', [
+          `  <meta property="og:type" content="article" />`,
+          `  <meta property="og:title" content="${escapeAttr(post.title)}" />`,
+          `  <meta property="og:description" content="${escapeAttr(post.summary)}" />`,
+          post.coverImage ? `  <meta property="og:image" content="${escapeAttr(post.coverImage)}" />` : '',
+          `  <meta name="twitter:card" content="${post.coverImage ? 'summary_large_image' : 'summary'}" />`,
+          '</head>',
+        ].filter(Boolean).join('\n'));
     }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(out);
+  });
+}
+
+/* ==========================================================================
+   Request handler
+   ========================================================================== */
+const adminConfigured = () => Boolean(adminPasswordHash);
+
+async function handleLogin(req, res) {
+  const ip = clientIp(req);
+  const wait = loginLimiter.retryAfter(ip);
+  if (wait > 0) {
+    return sendJson(res, 429, { error: 'Too many attempts. Please try again later.', retryAfter: wait }, { 'Retry-After': String(wait) });
+  }
+  if (!adminConfigured()) {
+    return sendJson(res, 503, { error: 'Sign-in is not configured on this server.' });
   }
 
-  // Admin auth status
-  if (urlPath === '/api/auth/status' && method === 'GET') {
-    return sendJson(res, 200, {
-      authenticated: isAdminAuthenticated(req),
-      usingDefaultPassword: !process.env.BLOG_ADMIN_PASSWORD,
+  const started = Date.now();
+  let body;
+  try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
+
+  const username = String(body.username || '');
+  const password = String(body.password || '').slice(0, 512);
+  const userOk = sec.safeEqualText(username.trim().toLowerCase(), ADMIN_USERNAME.toLowerCase());
+  // Always run scrypt so timing does not reveal whether the username exists.
+  const passOk = await sec.verifyPassword(password, userOk ? adminPasswordHash : DUMMY_HASH);
+  // Only check (and consume) the one-time code once username + password are correct.
+  let totpOk = true;
+  if (ADMIN_TOTP_SECRET && userOk && passOk) totpOk = sec.verifyTotp(ADMIN_TOTP_SECRET, body.code);
+
+  // Uniform minimum latency for every attempt.
+  const elapsed = Date.now() - started;
+  if (elapsed < 700) await new Promise((r) => setTimeout(r, 700 - elapsed));
+
+  if (!(userOk && passOk && totpOk)) {
+    loginLimiter.fail(ip);
+    const needsCode = ADMIN_TOTP_SECRET && userOk && passOk && !totpOk;
+    return sendJson(res, 401, {
+      error: needsCode ? 'That verification code is not valid.' : 'Incorrect credentials.',
+      field: needsCode ? 'code' : undefined,
     });
   }
 
-  // Admin login
-  if (urlPath === '/api/auth/login' && method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      if (!body.password || !safeEqualText(body.password, ADMIN_PASSWORD)) {
-        return sendJson(res, 401, { error: 'Invalid passphrase' });
-      }
-      const token = createSessionToken();
-      return sendJson(
-        res,
-        200,
-        { authenticated: true },
-        { 'Set-Cookie': buildCookieHeader(token, SESSION_TTL_SEC, req) }
-      );
-    } catch (err) {
-      const code = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
-      return sendJson(res, code, { error: 'Invalid request body' });
+  loginLimiter.success(ip);
+  sessions.destroy(getSessionId(req));
+  const sid = sessions.create();
+  return sendJson(res, 200, { authenticated: true }, { 'Set-Cookie': sessionCookie(sid, SESSION_ABSOLUTE_MS / 1000, req) });
+}
+
+const server = http.createServer(async (req, res) => {
+  setSecurityHeaders(req, res);
+  const urlPath = (req.url || '/').split('?')[0];
+  const method = req.method || 'GET';
+
+  try {
+    if (urlPath === '/health' && method === 'GET') {
+      return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()) });
     }
-  }
 
-  // Admin logout
-  if (urlPath === '/api/auth/logout' && method === 'POST') {
-    return sendJson(
-      res,
-      200,
-      { authenticated: false },
-      { 'Set-Cookie': buildCookieHeader('', 0, req) }
-    );
-  }
-
-  // Public read blogs
-  if (urlPath === '/api/blogs' && method === 'GET') {
-    const posts = readBlogs().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    return sendJson(res, 200, { posts });
-  }
-
-  // Admin create blog
-  if (urlPath === '/api/blogs' && method === 'POST') {
-    if (!isAdminAuthenticated(req)) {
-      return sendJson(res, 401, { error: 'Unauthorized' });
-    }
-    try {
-      const body = await readJsonBody(req);
-      const title = String(body.title || '').trim().slice(0, 120);
-      const content = String(body.content || '').trim();
-      if (!title || !content) {
-        return sendJson(res, 400, { error: 'Title and content are required' });
-      }
-      const summary = String(body.summary || '').trim().slice(0, 220)
-        || content.replace(/[#`*_\-\n]+/g, ' ').trim().slice(0, 140);
-      const tags = sanitizeTags(body.tags);
-      const readTime = String(body.readTime || '').trim().slice(0, 24) || estimateReadTime(content);
-      const now = new Date().toISOString();
-
-      const newPost = {
-        id: slugify(title),
-        title,
-        summary,
-        tags,
-        readTime,
-        content,
-        createdAt: now,
-        updatedAt: now,
-      };
-
-      const posts = readBlogs();
-      posts.unshift(newPost);
-      writeBlogs(posts);
-      return sendJson(res, 201, { post: newPost });
-    } catch (err) {
-      const code = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
-      return sendJson(res, code, { error: 'Could not save post' });
-    }
-  }
-
-  // Admin update or delete single blog post
-  const blogMatch = urlPath.match(/^\/api\/blogs\/([a-zA-Z0-9_-]+)$/);
-  if (blogMatch) {
-    const postId = blogMatch[1];
-
-    if (method === 'PUT') {
-      if (!isAdminAuthenticated(req)) {
-        return sendJson(res, 401, { error: 'Unauthorized' });
-      }
+    if (urlPath === '/api/github' && method === 'GET') {
       try {
-        const body = await readJsonBody(req);
-        const posts = readBlogs();
-        const idx = posts.findIndex((p) => p.id === postId);
-        if (idx === -1) return sendJson(res, 404, { error: 'Post not found' });
-
-        const title = String(body.title || '').trim().slice(0, 120);
-        const content = String(body.content || '').trim();
-        if (!title || !content) {
-          return sendJson(res, 400, { error: 'Title and content are required' });
-        }
-        const summary = String(body.summary || '').trim().slice(0, 220)
-          || content.replace(/[#`*_\-\n]+/g, ' ').trim().slice(0, 140);
-        const tags = sanitizeTags(body.tags);
-        const readTime = String(body.readTime || '').trim().slice(0, 24) || estimateReadTime(content);
-
-        posts[idx] = {
-          ...posts[idx],
-          title,
-          summary,
-          tags,
-          readTime,
-          content,
-          updatedAt: new Date().toISOString(),
-        };
-        writeBlogs(posts);
-        return sendJson(res, 200, { post: posts[idx] });
-      } catch (err) {
-        const code = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
-        return sendJson(res, code, { error: 'Could not update post' });
+        return sendJson(res, 200, await getGitHubData(), { 'Cache-Control': 'public, max-age=180' });
+      } catch {
+        return sendJson(res, 502, { error: 'GitHub fetch failed', live: false });
       }
     }
 
-    if (method === 'DELETE') {
-      if (!isAdminAuthenticated(req)) {
-        return sendJson(res, 401, { error: 'Unauthorized' });
-      }
+    /* ---------- Auth ---------- */
+    if (urlPath === '/api/auth/status' && method === 'GET') {
+      return sendJson(res, 200, {
+        authenticated: isAdmin(req),
+        configured: adminConfigured(),
+        totpRequired: Boolean(ADMIN_TOTP_SECRET),
+      });
+    }
+    if (urlPath === '/api/auth/login' && method === 'POST') {
+      if (!passesCsrf(req)) return sendJson(res, 403, { error: 'Forbidden' });
+      return handleLogin(req, res);
+    }
+    if (urlPath === '/api/auth/logout' && method === 'POST') {
+      if (!passesCsrf(req)) return sendJson(res, 403, { error: 'Forbidden' });
+      sessions.destroy(getSessionId(req));
+      return sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': sessionCookie('', 0, req) });
+    }
+
+    /* ---------- Public blog API ---------- */
+    if (urlPath === '/api/blogs' && method === 'GET') {
+      const posts = readBlogs()
+        .filter(isPublished)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .map(listItem);
+      return sendJson(res, 200, { posts }, { 'Cache-Control': 'public, max-age=30' });
+    }
+
+    const blogMatch = urlPath.match(/^\/api\/blogs\/([a-zA-Z0-9_-]+)$/);
+    if (blogMatch && method === 'GET') {
+      const post = readBlogs().find((p) => p.id === blogMatch[1]);
+      if (!post || (!isPublished(post) && !isAdmin(req))) return sendJson(res, 404, { error: 'Post not found' });
+      return sendJson(res, 200, { post: { ...post, published: isPublished(post) } });
+    }
+
+    /* ---------- Admin API (authenticated) ---------- */
+    const isAdminRoute = urlPath.startsWith('/api/admin/') ||
+      (urlPath === '/api/blogs' && method === 'POST') || (blogMatch && (method === 'PUT' || method === 'DELETE'));
+
+    if (isAdminRoute) {
+      if (!isAdmin(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+      if (method !== 'GET' && !passesCsrf(req)) return sendJson(res, 403, { error: 'Forbidden' });
+    }
+
+    if (urlPath === '/api/admin/blogs' && method === 'GET') {
+      const posts = readBlogs().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(listItem);
+      return sendJson(res, 200, { posts });
+    }
+
+    if (urlPath === '/api/admin/export' && method === 'GET') {
+      return sendJson(res, 200, readBlogs(), { 'Content-Disposition': 'attachment; filename="blogs.json"' });
+    }
+
+    if (urlPath === '/api/admin/uploads' && method === 'POST') {
+      const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (!IMAGE_TYPES[type]) return sendJson(res, 415, { error: 'Use a PNG, JPEG, WebP or GIF image.' });
+      let buf;
+      try { buf = await readBody(req, MAX_UPLOAD_BYTES); } catch { return sendJson(res, 413, { error: 'Image is too large (max 6 MB).' }); }
+      const kind = sniffImage(buf);
+      if (!kind) return sendJson(res, 400, { error: 'That file does not look like a valid image.' });
+      ensureStores();
+      const name = `${crypto.randomBytes(12).toString('hex')}.${kind}`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, name), buf);
+      return sendJson(res, 201, { url: `/uploads/${name}` });
+    }
+
+    if (urlPath === '/api/blogs' && method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); } catch (e) { return sendJson(res, e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'Could not read post' }); }
+      const parsed = normalizePostInput(body);
+      if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      const now = new Date().toISOString();
+      const post = { id: slugify(parsed.value.title), ...parsed.value, createdAt: now, updatedAt: now };
       const posts = readBlogs();
-      const next = posts.filter((p) => p.id !== postId);
-      if (next.length === posts.length) {
-        return sendJson(res, 404, { error: 'Post not found' });
-      }
+      posts.unshift(post);
+      writeBlogs(posts);
+      return sendJson(res, 201, { post });
+    }
+
+    if (blogMatch && method === 'PUT') {
+      let body;
+      try { body = await readJsonBody(req); } catch (e) { return sendJson(res, e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'Could not read post' }); }
+      const posts = readBlogs();
+      const idx = posts.findIndex((p) => p.id === blogMatch[1]);
+      if (idx === -1) return sendJson(res, 404, { error: 'Post not found' });
+      const parsed = normalizePostInput(body);
+      if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      posts[idx] = { ...posts[idx], ...parsed.value, updatedAt: new Date().toISOString() };
+      writeBlogs(posts);
+      pruneUploads();
+      return sendJson(res, 200, { post: posts[idx] });
+    }
+
+    if (blogMatch && method === 'DELETE') {
+      const posts = readBlogs();
+      const next = posts.filter((p) => p.id !== blogMatch[1]);
+      if (next.length === posts.length) return sendJson(res, 404, { error: 'Post not found' });
       writeBlogs(next);
-      return sendJson(res, 200, { deleted: postId });
+      pruneUploads();
+      return sendJson(res, 200, { deleted: blogMatch[1] });
+    }
+
+    /* ---------- Uploaded images ---------- */
+    const uploadMatch = urlPath.match(/^\/uploads\/([a-f0-9]{24}\.(?:png|jpg|webp|gif))$/);
+    if (uploadMatch && (method === 'GET' || method === 'HEAD')) {
+      return sendFile(req, res, path.join(UPLOADS_DIR, uploadMatch[1]), { 'Cache-Control': 'public, max-age=31536000, immutable' });
+    }
+
+    /* ---------- Pages ---------- */
+    if (method === 'GET' || method === 'HEAD') {
+      if (urlPath === '/blog' || urlPath === '/blog/') return servePostPage(res, null);
+      const postPage = urlPath.match(/^\/blog\/([a-zA-Z0-9_-]+)\/?$/);
+      if (postPage) return servePostPage(res, postPage[1]);
+      if (urlPath === '/admin' || urlPath === '/admin/') {
+        return sendFile(req, res, path.join(PUBLIC_DIR, 'admin.html'), { 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' });
+      }
+      if (urlPath === '/' || path.extname(urlPath)) {
+        const target = path.resolve(PUBLIC_DIR, urlPath === '/' ? 'index.html' : '.' + urlPath);
+        if (urlPath !== '/' && !fs.existsSync(target)) return serveNotFoundPage(res);
+        return serveStatic(req, res, urlPath);
+      }
+      return serveNotFoundPage(res);
+    }
+
+    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method Not Allowed');
+  } catch (err) {
+    console.error('Unhandled error:', err);
+    if (!res.headersSent) sendJson(res, 500, { error: 'Server error' });
+    else res.end();
+  }
+});
+
+async function start() {
+  if (!adminPasswordHash && process.env.BLOG_ADMIN_PASSWORD) {
+    const legacy = process.env.BLOG_ADMIN_PASSWORD;
+    if (legacy === 'change-me-on-render' || legacy.length < 8) {
+      console.warn('Ignoring weak BLOG_ADMIN_PASSWORD. Set ADMIN_PASSWORD_HASH (npm run hash-password).');
+    } else {
+      adminPasswordHash = await sec.hashPassword(legacy);
+      console.warn('Using BLOG_ADMIN_PASSWORD (hashed in memory). Prefer ADMIN_PASSWORD_HASH: run `npm run hash-password`.');
     }
   }
+  ensureStores();
+  server.listen(PORT, HOST, () => {
+    console.log(`Portfolio server running on http://${HOST}:${PORT} (GitHub: ${GITHUB_USER}, Data: ${DATA_DIR})`);
+    if (!adminConfigured()) console.warn('Admin sign-in is DISABLED: set ADMIN_PASSWORD_HASH (and optionally ADMIN_USERNAME, ADMIN_TOTP_SECRET).');
+    else console.log(`Admin sign-in enabled for "${ADMIN_USERNAME}"${ADMIN_TOTP_SECRET ? ' with 2FA' : ' (2FA not enabled)'}.`);
+  });
+}
 
-  serveStatic(req.url || '/', res);
-});
-
-ensureBlogStore();
-server.listen(PORT, HOST, () => {
-  console.log(`Portfolio server running on http://${HOST}:${PORT} (GitHub: ${GITHUB_USER}, Data: ${DATA_DIR})`);
-  if (!process.env.BLOG_ADMIN_PASSWORD) {
-    console.log('Warning: BLOG_ADMIN_PASSWORD not set. Using default development passphrase.');
-  }
-});
+start();
