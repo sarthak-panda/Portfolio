@@ -27,7 +27,7 @@
       <nav class="nav-links" id="nav-links" aria-label="Main navigation">
         <a href="#about">About</a>
         <a href="#experience">Experience</a>
-        <a href="#walkthrough">Tour</a>
+        <a href="#lab">3D Lab</a>
         <a href="#projects">Projects</a>
         <a href="/blog">Blog</a>
         <a href="#activity">Activity</a>
@@ -67,14 +67,14 @@
           <div>
             <h1 class="hero-title">Sarthak Panda</h1>
             <p class="hero-subtitle">Computer Science &bull; IIT Delhi</p>
-            <p class="hero-note">Systems, parallel computing &amp; AI infrastructure.</p>
+            <p class="hero-note">Systems, parallel computing &amp; AI infrastructure.<br /><span>From kernel internals to tool-using models.</span></p>
           </div>
         </div>
 
         <div class="hero-cta">
-          <a href="#projects" class="btn-primary">Explore Projects</a>
+          <a href="#lab" class="btn-primary">Enter the lab <span aria-hidden="true">↗</span></a>
+          <a href="#projects" class="btn-secondary">Selected work</a>
           <a href="Sarthak_Panda_CV.pdf" target="_blank" rel="noopener noreferrer" class="btn-secondary">Resume PDF</a>
-          <a href="/blog" class="btn-secondary">Read Blog</a>
         </div>
       </div>
 
@@ -138,142 +138,76 @@
       </div>
     </section>
 
-<!-- Interactive engineering walkthrough -->
-    <section class="tour-section reveal" id="walkthrough" aria-labelledby="tour-heading">
-      <div class="tour-heading">
+<!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
+<!-- Interactive 3D systems lab -->
+    <section class="lab-section reveal" id="lab" aria-labelledby="lab-heading">
+      <div class="section-heading lab-heading">
         <div>
-          <span class="tour-eyebrow">INTERACTIVE FIELD NOTES</span>
-          <h2 id="tour-heading">Explore the stack<span class="tour-cursor">_</span></h2>
+          <span class="section-eyebrow">INTERACTIVE FIELD GUIDE · THREE.JS</span>
+          <h2 id="lab-heading">A small world of systems.</h2>
+          <p>Pick a station. Orbit the scene. Explore what happens under the hood.</p>
         </div>
-        <span class="tour-duration">A 30-second engineering tour</span>
+        <span class="section-aside lab-instruction"><span class="lab-live-dot"></span> DRAG TO ORBIT · CLICK TO INSPECT</span>
       </div>
 
-      <div class="tour-shell" data-tour="systems">
-        <div class="tour-tabs" role="tablist" aria-label="Engineering areas">
-          <button class="tour-tab is-active" id="tour-tab-systems" type="button" role="tab" aria-selected="true" aria-controls="tour-panel" data-tour-tab="systems">
-            <span>01</span> Systems
-          </button>
-          <button class="tour-tab" id="tour-tab-gpu" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="gpu">
-            <span>02</span> GPU
-          </button>
-          <button class="tour-tab" id="tour-tab-network" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="network">
-            <span>03</span> Networks
-          </button>
-          <button class="tour-tab" id="tour-tab-ai" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="ai">
-            <span>04</span> GenAI
-          </button>
+      <div class="lab-stage" id="lab-stage" data-active="systems">
+        <canvas id="lab-canvas" aria-label="Interactive 3D engineering workbench with four selectable stations: Linux systems, GPU computing, networking and GenAI."></canvas>
+        <div class="lab-stage-grid" aria-hidden="true"></div>
+        <div class="lab-stage-top">
+          <span class="lab-scene-id"><i></i> FIELD STUDY <b>001</b></span>
+          <button type="button" class="lab-overview" id="lab-overview">VIEW ALL <span aria-hidden="true">↗</span></button>
         </div>
-
-        <div class="tour-panel" id="tour-panel" role="tabpanel" aria-labelledby="tour-tab-systems" tabindex="0">
-          <div class="tour-copy">
-            <span class="tour-kicker" id="tour-kicker">01 / SYSTEMS</span>
-            <h3 id="tour-title">Coordinating work across cores.</h3>
-            <p id="tour-description">A custom Linux scheduling class keeps cooperating HPC threads progressing together.</p>
-            <div class="tour-tags" id="tour-tags">
-              <span>Linux kernel</span><span>C++</span><span>Concurrency</span>
-            </div>
-            <a class="tour-link" id="tour-link" href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer">View implementation <span aria-hidden="true">&nearr;</span></a>
-          </div>
-
-          <div class="tour-visual">
-            <div class="tour-visual-top">
-              <span>INTERACTIVE SYSTEM MAP</span>
-              <span id="tour-status">CO-SCHEDULING</span>
-            </div>
-            <div class="tour-visual-canvas" id="tour-visual" aria-live="off">
-              <svg class="tour-svg" viewBox="0 0 640 280" role="img" aria-label="Tasks pass through a gang scheduler and are coordinated across three CPU cores.">
-                <path class="map-wire" d="M145 137 H230 M382 137 H445 M445 137 V63 H490 M445 137 V137 H490 M445 137 V211 H490" />
-                <path class="map-wire map-wire-dim" d="M70 92 V182 H118" />
-                <circle class="map-packet packet-one" r="5" cx="180" cy="137" />
-                <circle class="map-packet packet-two" r="5" cx="420" cy="137" />
-                <g class="map-node">
-                  <rect x="28" y="92" width="117" height="90" rx="12" />
-                  <text class="map-label" x="86" y="119" text-anchor="middle">TASK GROUP</text>
-                  <circle class="map-worker" cx="62" cy="145" r="9" /><circle class="map-worker" cx="86" cy="145" r="9" /><circle class="map-worker" cx="110" cy="145" r="9" />
-                  <text class="map-sub" x="86" y="167" text-anchor="middle">3 workers</text>
-                </g>
-                <g class="map-node map-node-main">
-                  <rect x="230" y="91" width="152" height="92" rx="13" />
-                  <text class="map-label" x="306" y="123" text-anchor="middle">GANG SCHEDULER</text>
-                  <text class="map-sub" x="306" y="145" text-anchor="middle">barrier-aware dispatch</text>
-                  <path class="map-accent-line" d="M270 158 H342" />
-                </g>
-                <g class="map-node map-node-core">
-                  <rect x="490" y="35" width="116" height="56" rx="10" /><text class="map-label" x="548" y="59" text-anchor="middle">CPU 0</text><text class="map-sub" x="548" y="76" text-anchor="middle">worker A</text>
-                  <rect x="490" y="109" width="116" height="56" rx="10" /><text class="map-label" x="548" y="133" text-anchor="middle">CPU 1</text><text class="map-sub" x="548" y="150" text-anchor="middle">worker B</text>
-                  <rect x="490" y="183" width="116" height="56" rx="10" /><text class="map-label" x="548" y="207" text-anchor="middle">CPU 2</text><text class="map-sub" x="548" y="224" text-anchor="middle">worker C</text>
-                </g>
-                <text class="map-note" x="306" y="218" text-anchor="middle">IPI-assisted coordination</text>
-              </svg>
-            </div>
-            <div class="tour-visual-bottom"><span><i></i> DATA FLOW</span><span>SELECT A DOMAIN TO EXPLORE</span></div>
-          </div>
+        <div class="lab-stage-caption" aria-live="polite">
+          <span id="lab-scene-number">01 / 04</span>
+          <strong id="lab-scene-name">SYSTEMS</strong>
+          <span id="lab-scene-short">Co-scheduling across CPU cores</span>
         </div>
+        <div class="lab-canvas-hint" id="lab-canvas-hint">Move around the workbench <span aria-hidden="true">↗</span></div>
+        <div class="lab-fallback" id="lab-fallback" hidden>
+          <span>3D preview unavailable in this browser.</span>
+          <span>The project controls below still work.</span>
+        </div>
+      </div>
 
-        <div class="tour-controls">
-          <div class="tour-progress" aria-hidden="true"><span id="tour-progress-fill"></span></div>
-          <span class="tour-step" id="tour-step">01 <span>/</span> 04</span>
-          <div class="tour-arrows">
-            <button type="button" id="tour-prev" aria-label="Previous area" disabled>&larr;</button>
-            <button type="button" id="tour-next" aria-label="Next area">Next <span aria-hidden="true">&rarr;</span></button>
+      <div class="lab-stations" role="group" aria-label="Choose an engineering station">
+        <button class="lab-station is-active" type="button" data-lab-select="systems" aria-pressed="true">
+          <span class="lab-station-num">01</span><span class="lab-station-name">Systems</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="gpu" aria-pressed="false">
+          <span class="lab-station-num">02</span><span class="lab-station-name">GPU compute</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="network" aria-pressed="false">
+          <span class="lab-station-num">03</span><span class="lab-station-name">Networking</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="ai" aria-pressed="false">
+          <span class="lab-station-num">04</span><span class="lab-station-name">GenAI</span><span class="lab-station-mark">↗</span>
+        </button>
+      </div>
+
+      <div class="lab-detail" id="lab-detail" aria-live="polite">
+        <div class="lab-detail-main">
+          <span class="lab-detail-kicker" id="lab-detail-kicker">01 / OPERATING SYSTEMS</span>
+          <h3 id="lab-detail-title">Keeping cooperating threads together.</h3>
+          <p id="lab-detail-description">A custom Linux scheduling class co-schedules interdependent HPC threads across cores, with IPI-assisted coordination and per-CPU state.</p>
+          <a class="lab-project-link" id="lab-project-link" href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer">Explore the implementation <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="lab-detail-side">
+          <span class="lab-side-label">UNDER THE HOOD</span>
+          <div class="lab-facts" id="lab-facts">
+            <span>Custom scheduler class</span><span>IPI synchronisation</span><span>Per-CPU runqueues</span>
           </div>
         </div>
       </div>
     </section>
 
-        <!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
-    <section class="bento-section" id="projects">
-      <article class="card activity-card spotlight reveal" id="activity">
-        <div class="activity-header">
-          <h2>Live GitHub Activity</h2>
-          <span class="live-badge" id="gh-live-badge">
-            <span class="live-dot"></span>
-            <span id="gh-total-count">Syncing...</span>
-          </span>
+        <section class="work-section" id="projects">
+      <div class="section-heading">
+        <div>
+          <span class="section-eyebrow">SELECTED ENGINEERING WORK</span>
+          <h2>Built, tested, understood.</h2>
         </div>
-
-        <div class="heatmap-wrapper">
-          <div class="heatmap-months" id="heatmap-months"></div>
-          <div class="heatmap-body">
-            <div class="heatmap-days">
-              <span>Mon</span>
-              <span>Wed</span>
-              <span>Fri</span>
-            </div>
-            <div class="heatmap-grid" id="heatmap-grid" role="img" aria-label="GitHub contribution heatmap"></div>
-          </div>
-          <div class="heatmap-footer">
-            <span class="heatmap-caption">contribution heatmap</span>
-            <div class="heatmap-legend">
-              <span>Less</span>
-              <span class="cell lv-0"></span>
-              <span class="cell lv-1"></span>
-              <span class="cell lv-2"></span>
-              <span class="cell lv-3"></span>
-              <span class="cell lv-4"></span>
-              <span>More</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="commit-feed-block">
-          <div class="feed-label">
-            <span class="feed-dot"></span>
-            <span>recent commit feed</span>
-          </div>
-          <ul class="commit-list" id="commit-list">
-            <li class="commit-item muted">Loading live activity from GitHub...</li>
-          </ul>
-          <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="gh-profile-link">
-            <svg class="icon-gh-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.26 5.68.42.36.79 1.07.79 2.16 0 1.56-.01 2.82-.01 3.2 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
-            </svg>
-            <span>github.com/sarthak-panda</span>
-            <span class="gh-repo-count" id="gh-repo-count"></span>
-          </a>
-        </div>
-      </article>
-
+        <span class="section-aside">04 featured projects <span aria-hidden="true">↘</span></span>
+      </div>
       <div class="projects-grid">
         <article class="card project-card spotlight reveal" data-project="gang-scheduler" tabindex="0" role="button">
           <div class="card-top">
@@ -329,10 +263,75 @@
           </div>
         </article>
       </div>
+    </section></div>
+    </section>
+
+    <section class="activity-section" aria-labelledby="activity-heading">
+      <div class="section-heading section-heading-compact">
+        <div>
+          <span class="section-eyebrow">OPEN SOURCE PULSE</span>
+          <h2 id="activity-heading">Recently on GitHub.</h2>
+        </div>
+        <a href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer" class="section-aside">All repositories <span aria-hidden="true">↗</span></a>
+      </div>
+      <article class="card activity-card spotlight reveal" id="activity">
+        <div class="activity-header">
+          <h2>Live GitHub Activity</h2>
+          <span class="live-badge" id="gh-live-badge">
+            <span class="live-dot"></span>
+            <span id="gh-total-count">Syncing...</span>
+          </span>
+        </div>
+
+        <div class="heatmap-wrapper">
+          <div class="heatmap-months" id="heatmap-months"></div>
+          <div class="heatmap-body">
+            <div class="heatmap-days">
+              <span>Mon</span>
+              <span>Wed</span>
+              <span>Fri</span>
+            </div>
+            <div class="heatmap-grid" id="heatmap-grid" role="img" aria-label="GitHub contribution heatmap"></div>
+          </div>
+          <div class="heatmap-footer">
+            <span class="heatmap-caption">contribution heatmap</span>
+            <div class="heatmap-legend">
+              <span>Less</span>
+              <span class="cell lv-0"></span>
+              <span class="cell lv-1"></span>
+              <span class="cell lv-2"></span>
+              <span class="cell lv-3"></span>
+              <span class="cell lv-4"></span>
+              <span>More</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="commit-feed-block">
+          <div class="feed-label">
+            <span class="feed-dot"></span>
+            <span>recent commit feed</span>
+          </div>
+          <ul class="commit-list" id="commit-list">
+            <li class="commit-item muted">Loading live activity from GitHub...</li>
+          </ul>
+          <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="gh-profile-link">
+            <svg class="icon-gh-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.26 5.68.42.36.79 1.07.79 2.16 0 1.56-.01 2.82-.01 3.2 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+            </svg>
+            <span>github.com/sarthak-panda</span>
+            <span class="gh-repo-count" id="gh-repo-count"></span>
+          </a>
+        </div>
+      </article>
     </section>
 
     <!-- Compact Experience & Credentials Strip -->
-    <section class="compact-strip" id="experience">
+    <section class="experience-section" id="experience">
+      <div class="section-heading section-heading-compact">
+        <div><span class="section-eyebrow">EXPERIENCE &amp; EDUCATION</span><h2>Selected milestones.</h2></div>
+      </div>
+      <div class="compact-strip">
       <div class="strip-grid">
         <article class="card mini-card spotlight reveal">
           <div class="mini-top">
@@ -360,6 +359,7 @@
           <h3>IIT Delhi CSE</h3>
           <p class="mini-line">CGPA 9.05/10 &bull; KVPY Scholar &bull; Top 1% NSEP &amp; NSEA</p>
         </article>
+      </div>
       </div>
     </section>
 
@@ -419,6 +419,6 @@
 
   <script src="common.js"></script>
   <script src="app.js"></script>
-  <script src="walkthrough.js"></script>
+  <script type="module" src="walkthrough.js"></script>
 </body>
 </html>
