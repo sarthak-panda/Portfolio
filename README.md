@@ -1,13 +1,19 @@
 # Sarthak Panda: Interactive Portfolio
 
-Minimalist dark-mode developer portfolio with an animated interactive 3D graph background, live GitHub contribution heatmap and commit feed, interactive C++/shell terminal, profile photo, bundled CV PDF, and a Markdown + LaTeX blog with an authenticated admin editor.
+Dark-mode engineering portfolio with an interactive Three.js systems workbench, live GitHub activity, interactive C++/shell terminal, bundled CV, and a Markdown + LaTeX blog with an authenticated admin editor.
 
 ## Project Structure
 - `Dockerfile`: Lightweight Node 20 Alpine image (zero external npm dependencies).
 - `render.yaml`: Render Blueprint for 1-click Docker Web Service deployment.
 - `server.js`: Static file server, cached `/api/github` proxy, signed HttpOnly admin auth, and `/api/blogs` CRUD API.
 - `seed/blogs.json` & `data/blogs.json`: Starter blog posts and runtime JSON store.
-- `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, and `Sarthak_Panda_CV.pdf`.
+- `public/`: landing page, interactive 3D workbench (`walkthrough.js` / `walkthrough.css`), terminal and GitHub activity, profile image, and bundled CV.
+
+## Interactive 3D Workbench
+- Four procedural 3D stations: Linux scheduling, CUDA parallel compute, reliable networking, and MCP / LLM evaluation.
+- Built with the pinned Three.js `0.187.0` ES module from jsDelivr; no bundled model assets or added npm dependencies.
+- Supports pointer orbit, clickable 3D stations, keyboard-accessible station controls, responsive sizing, reduced-motion preferences, and a graceful fallback when WebGL or the CDN is unavailable.
+- The static server CSP allows scripts from `self` and the pinned jsDelivr origin only.
 
 ## Blog (`/blog`) and Admin (`/admin`)
 - The blog lives on its own pages: `/blog` (search + tag filter) and `/blog/<slug>` (article with table of contents). It is no longer part of the landing page.
