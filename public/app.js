@@ -89,6 +89,11 @@ function initGraphBackground() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let nodes = [];
   let pulses = [];
+  const isLight = () => document.documentElement.getAttribute('data-theme') === 'light';
+  // [crimson, cyan] rgb strings per theme (darker hues so the graph stays visible on a light page)
+  const palette = () => (isLight()
+    ? { crimson: '200, 30, 58', cyan: '13, 148, 136', boost: 1.5 }
+    : { crimson: '225, 66, 88', cyan: '56, 226, 216', boost: 1 });
   const mouse = { x: -9999, y: -9999, active: false };
 
   function resize() {
@@ -167,9 +172,10 @@ function initGraphBackground() {
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
+          const pal = palette();
           ctx.strokeStyle = a.accent === 'crimson' && b.accent === 'crimson'
-            ? `rgba(225, 66, 88, ${alpha * 1.15})`
-            : `rgba(56, 226, 216, ${alpha})`;
+            ? `rgba(${pal.crimson}, ${alpha * 1.15 * pal.boost})`
+            : `rgba(${pal.cyan}, ${alpha * pal.boost})`;
           ctx.lineWidth = 0.9;
           ctx.stroke();
 
@@ -179,7 +185,7 @@ function initGraphBackground() {
               b,
               t: 0,
               speed: 0.012 + Math.random() * 0.014,
-              color: Math.random() < 0.35 ? '225, 66, 88' : '56, 226, 216',
+              color: Math.random() < 0.35 ? 'crimson' : 'cyan',
             });
           }
         }
@@ -192,7 +198,7 @@ function initGraphBackground() {
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(mouse.x, mouse.y);
-          ctx.strokeStyle = `rgba(56, 226, 216, ${alpha})`;
+          ctx.strokeStyle = `rgba(${palette().cyan}, ${alpha * palette().boost})`;
           ctx.lineWidth = 0.9;
           ctx.stroke();
         }
@@ -210,16 +216,16 @@ function initGraphBackground() {
       const py = p.a.y + (p.b.y - p.a.y) * p.t;
       ctx.beginPath();
       ctx.arc(px, py, 2.2, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${p.color}, 0.92)`;
+      ctx.fillStyle = `rgba(${palette()[p.color]}, 0.92)`;
       ctx.fill();
     }
 
     for (const n of nodes) {
       ctx.beginPath();
       ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-      ctx.fillStyle = n.accent === 'crimson'
-        ? 'rgba(225, 66, 88, 0.65)'
-        : 'rgba(130, 232, 235, 0.58)';
+      ctx.fillStyle = isLight()
+        ? (n.accent === 'crimson' ? 'rgba(200, 30, 58, 0.7)' : 'rgba(13, 148, 136, 0.65)')
+        : (n.accent === 'crimson' ? 'rgba(225, 66, 88, 0.65)' : 'rgba(130, 232, 235, 0.58)');
       ctx.fill();
     }
 
@@ -1120,3 +1126,24 @@ document.addEventListener('DOMContentLoaded', () => {
   initBlogSection();
   loadGitHubActivity();
 });
+
+
+/* ==========================================================================
+   Theme toggle (light / dark), persisted in localStorage
+   ========================================================================== */
+(function initThemeToggle() {
+  const btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  const root = document.documentElement;
+  const sync = () => {
+    const light = root.getAttribute('data-theme') === 'light';
+    btn.setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
+  };
+  sync();
+  btn.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (e) {}
+    sync();
+  });
+})();
