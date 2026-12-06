@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sarthak Panda | IIT Delhi CSE, Systems, CUDA &amp; GenAI</title>
-  <meta name="description" content="Sarthak Panda, IIT Delhi Computer Science, Ex-Goldman Sachs GenAI Team. Systems, Linux Kernel, CUDA, and AI Engineering." />
+  <title>Sarthak Panda — Systems, CUDA &amp; AI Infrastructure</title>
+  <meta name="description" content="Sarthak Panda, IIT Delhi Computer Science. Systems engineering, Linux kernel, CUDA, networking and AI infrastructure." />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="walkthrough.css" />
 </head>
 <body>
   <!-- Animated 3D Interactive Graph Background -->
@@ -26,6 +28,7 @@
       <nav class="nav-links" id="nav-links" aria-label="Main navigation">
         <a href="#about">About</a>
         <a href="#experience">Experience</a>
+        <a href="#lab">3D Lab</a>
         <a href="#projects">Projects</a>
         <a href="/blog">Blog</a>
         <a href="#activity">Activity</a>
@@ -64,14 +67,15 @@
           </div>
           <div>
             <h1 class="hero-title">Sarthak Panda</h1>
-            <p class="hero-subtitle">IIT Delhi CSE &bull; Systems, CUDA &amp; GenAI</p>
+            <p class="hero-subtitle">Computer Science &bull; IIT Delhi</p>
+            <p class="hero-note">Systems, parallel computing &amp; AI infrastructure.<br /><span>From kernel internals to tool-using models.</span></p>
           </div>
         </div>
 
         <div class="hero-cta">
-          <a href="#projects" class="btn-primary">Explore Projects</a>
+          <a href="#lab" class="btn-primary">Enter the lab <span aria-hidden="true">↗</span></a>
+          <a href="#projects" class="btn-secondary">Selected work</a>
           <a href="Sarthak_Panda_CV.pdf" target="_blank" rel="noopener noreferrer" class="btn-secondary">Resume PDF</a>
-          <a href="/blog" class="btn-secondary">Read Blog</a>
         </div>
       </div>
 
@@ -107,18 +111,16 @@
 }</code></pre>
             </div>
 
-            <div class="stats-pane">
-              <div class="stats-header">
-                <span>Linux kernel</span>
-                <span>Avg</span>
-                <span>Load</span>
+            <div class="stats-pane focus-pane">
+              <div class="stats-header focus-header">
+                <span>Engineering focus</span>
+                <span>Selected areas</span>
               </div>
-              <div class="stats-row"><span>sched</span><span id="st-sched-avg">1.8us</span><span id="st-sched-load">98%</span></div>
-              <div class="stats-row"><span>blk-mq</span><span id="st-blk-avg">240k</span><span id="st-blk-load">94%</span></div>
-              <div class="stats-row"><span>cuda</span><span id="st-cuda-avg">0.4ms</span><span id="st-cuda-load">99%</span></div>
-              <div class="stats-row"><span>tcp-sdn</span><span id="st-tcp-avg">12ms</span><span id="st-tcp-load">96%</span></div>
-              <div class="stats-row"><span>mcp-eval</span><span id="st-mcp-avg">312ms</span><span id="st-mcp-load">100%</span></div>
-              <div class="stats-row"><span>cgpa</span><span>9.05</span><span>#8</span></div>
+              <div class="focus-row"><span class="focus-index">01</span><span>Systems &amp; Linux</span></div>
+              <div class="focus-row"><span class="focus-index">02</span><span>Parallel computing</span></div>
+              <div class="focus-row"><span class="focus-index">03</span><span>Networking</span></div>
+              <div class="focus-row"><span class="focus-index">04</span><span>AI infrastructure</span></div>
+              <div class="focus-foot">C++ <span>/</span> CUDA <span>/</span> MCP</div>
             </div>
           </div>
 
@@ -126,7 +128,7 @@
             <div class="shell-output" id="shell-output">
               <div><span class="sh-prompt">sarthak@iitd:~$</span> <span class="sh-cmd">whoami</span></div>
               <div class="sh-res">Sarthak Panda | Dual Degree CSE, IIT Delhi (CGPA 9.05 | Rank 8)</div>
-              <div class="sh-hint">Type <span class="sh-key">help</span>, <span class="sh-key">exp</span>, <span class="sh-key">projects</span>, <span class="sh-key">skills</span>, or <span class="sh-key">contact</span></div>
+              <div class="sh-hint">Type <span class="sh-key">help</span>, <span class="sh-key">tour</span>, <span class="sh-key">projects</span>, <span class="sh-key">skills</span>, or <span class="sh-key">contact</span></div>
             </div>
             <form class="shell-form" id="shell-form" autocomplete="off">
               <span class="sh-prompt">sarthak@iitd:~$</span>
@@ -137,8 +139,141 @@
       </div>
     </section>
 
-    <!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
-    <section class="bento-section" id="projects">
+<!-- Featured work and live activity -->
+<!-- Interactive 3D systems lab -->
+    <section class="lab-section reveal" id="lab" aria-labelledby="lab-heading">
+      <div class="section-heading lab-heading">
+        <div>
+          <span class="section-eyebrow">INTERACTIVE FIELD GUIDE · THREE.JS</span>
+          <h2 id="lab-heading">A small world of systems.</h2>
+          <p>Pick a station. Orbit the scene. Explore what happens under the hood.</p>
+        </div>
+        <span class="section-aside lab-instruction"><span class="lab-live-dot"></span> DRAG TO ORBIT · CLICK TO INSPECT</span>
+      </div>
+
+      <div class="lab-stage" id="lab-stage" data-active="systems">
+        <canvas id="lab-canvas" aria-label="Interactive 3D engineering workbench with four selectable stations: Linux systems, GPU computing, networking and GenAI."></canvas>
+        <div class="lab-stage-grid" aria-hidden="true"></div>
+        <div class="lab-stage-top">
+          <span class="lab-scene-id"><i></i> FIELD STUDY <b>001</b></span>
+          <button type="button" class="lab-overview" id="lab-overview">VIEW ALL <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="lab-stage-caption" aria-live="polite">
+          <span id="lab-scene-number">01 / 04</span>
+          <strong id="lab-scene-name">SYSTEMS</strong>
+          <span id="lab-scene-short">Co-scheduling across CPU cores</span>
+        </div>
+        <div class="lab-canvas-hint" id="lab-canvas-hint">Move around the workbench <span aria-hidden="true">↗</span></div>
+        <div class="lab-fallback" id="lab-fallback" hidden>
+          <span>3D preview unavailable in this browser.</span>
+          <span>The project controls below still work.</span>
+        </div>
+      </div>
+
+      <div class="lab-stations" role="group" aria-label="Choose an engineering station">
+        <button class="lab-station is-active" type="button" data-lab-select="systems" aria-pressed="true">
+          <span class="lab-station-num">01</span><span class="lab-station-name">Systems</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="gpu" aria-pressed="false">
+          <span class="lab-station-num">02</span><span class="lab-station-name">GPU compute</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="network" aria-pressed="false">
+          <span class="lab-station-num">03</span><span class="lab-station-name">Networking</span><span class="lab-station-mark">↗</span>
+        </button>
+        <button class="lab-station" type="button" data-lab-select="ai" aria-pressed="false">
+          <span class="lab-station-num">04</span><span class="lab-station-name">GenAI</span><span class="lab-station-mark">↗</span>
+        </button>
+      </div>
+
+      <div class="lab-detail" id="lab-detail" aria-live="polite">
+        <div class="lab-detail-main">
+          <span class="lab-detail-kicker" id="lab-detail-kicker">01 / OPERATING SYSTEMS</span>
+          <h3 id="lab-detail-title">Keeping cooperating threads together.</h3>
+          <p id="lab-detail-description">A custom Linux scheduling class co-schedules interdependent HPC threads across cores, with IPI-assisted coordination and per-CPU state.</p>
+          <a class="lab-project-link" id="lab-project-link" href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer">Explore the implementation <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="lab-detail-side">
+          <span class="lab-side-label">UNDER THE HOOD</span>
+          <div class="lab-facts" id="lab-facts">
+            <span>Custom scheduler class</span><span>IPI synchronisation</span><span>Per-CPU runqueues</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+        <section class="work-section" id="projects">
+      <div class="section-heading">
+        <div>
+          <span class="section-eyebrow">SELECTED ENGINEERING WORK</span>
+          <h2>Built, tested, understood.</h2>
+        </div>
+        <span class="section-aside">04 featured projects <span aria-hidden="true">↘</span></span>
+      </div>
+      <div class="projects-grid">
+        <article class="card project-card spotlight reveal" data-project="gang-scheduler" data-index="01" tabindex="0" role="button">
+          <div class="card-top">
+            <h3>Linux Kernel Gang Scheduler</h3>
+            <a href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
+          </div>
+          <div class="card-bottom">
+            <div class="tags">
+              <span class="tag tag-crimson">C++</span>
+              <span class="tag tag-slate">Linux</span>
+            </div>
+            <span class="card-meta">IPI Sync &bull; Syscalls</span>
+          </div>
+        </article>
+
+        <article class="card project-card spotlight reveal" data-project="block-driver" data-index="02" tabindex="0" role="button">
+          <div class="card-top">
+            <h3>Smart Block Device Driver</h3>
+          </div>
+          <div class="card-bottom">
+            <div class="tags">
+              <span class="tag tag-crimson">C++</span>
+              <span class="tag tag-slate">Linux</span>
+            </div>
+            <a href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
+          </div>
+        </article>
+
+        <article class="card project-card spotlight reveal" data-project="cuda-matrix" data-index="03" tabindex="0" role="button">
+          <div class="card-top">
+            <h3>CUDA Parallel Matrix</h3>
+            <a href="https://github.com/sarthak-panda/Sem6" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
+          </div>
+          <div class="card-bottom">
+            <div class="tags">
+              <span class="tag tag-emerald">CUDA</span>
+              <span class="tag tag-slate">C++</span>
+            </div>
+            <span class="card-meta">Blelloch Scan &bull; O(log n)</span>
+          </div>
+        </article>
+
+        <article class="card project-card spotlight reveal" data-project="tcp-udp-sdn" data-index="04" tabindex="0" role="button">
+          <div class="card-top">
+            <h3>TCP-over-UDP SDN</h3>
+          </div>
+          <div class="card-bottom">
+            <div class="tags">
+              <span class="tag tag-slate">Python</span>
+              <span class="tag tag-slate">C++</span>
+            </div>
+            <a href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Browse related repositories" onclick="event.stopPropagation()">&rarr;</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="activity-section" aria-labelledby="activity-heading">
+      <div class="section-heading section-heading-compact">
+        <div>
+          <span class="section-eyebrow">OPEN SOURCE PULSE</span>
+          <h2 id="activity-heading">Recently on GitHub.</h2>
+        </div>
+        <a href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer" class="section-aside">All repositories <span aria-hidden="true">↗</span></a>
+      </div>
       <article class="card activity-card spotlight reveal" id="activity">
         <div class="activity-header">
           <h2>Live GitHub Activity</h2>
@@ -189,66 +324,14 @@
           </a>
         </div>
       </article>
-
-      <div class="projects-grid">
-        <article class="card project-card spotlight reveal" data-project="gang-scheduler" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>Linux Kernel Gang Scheduler</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-crimson">C++</span>
-              <span class="tag tag-slate">Linux</span>
-            </div>
-            <span class="card-meta">IPI Sync &bull; Syscalls</span>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="block-driver" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>Smart Block Device Driver</h3>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-crimson">C++</span>
-              <span class="tag tag-slate">Linux</span>
-            </div>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="cuda-matrix" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>CUDA Parallel Matrix</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-emerald">CUDA</span>
-              <span class="tag tag-slate">C++</span>
-            </div>
-            <span class="card-meta">Blelloch Scan &bull; O(log n)</span>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="tcp-udp-sdn" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>TCP-over-UDP SDN</h3>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-slate">Python</span>
-              <span class="tag tag-slate">C++</span>
-            </div>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
-          </div>
-        </article>
-      </div>
     </section>
 
     <!-- Compact Experience & Credentials Strip -->
-    <section class="compact-strip" id="experience">
+    <section class="experience-section" id="experience">
+      <div class="section-heading section-heading-compact">
+        <div><span class="section-eyebrow">EXPERIENCE &amp; EDUCATION</span><h2>Selected milestones.</h2></div>
+      </div>
+      <div class="compact-strip">
       <div class="strip-grid">
         <article class="card mini-card spotlight reveal">
           <div class="mini-top">
@@ -276,6 +359,7 @@
           <h3>IIT Delhi CSE</h3>
           <p class="mini-line">CGPA 9.05/10 &bull; KVPY Scholar &bull; Top 1% NSEP &amp; NSEA</p>
         </article>
+      </div>
       </div>
     </section>
 
@@ -335,5 +419,6 @@
 
   <script src="common.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="walkthrough.js"></script>
 </body>
 </html>
