@@ -82,12 +82,12 @@ function initTerminal() {
   });
 
   const COMMANDS = {
-    help: 'Commands: whoami, exp, projects, skills, tour, blog, contact, clear',
+    help: 'Commands: whoami, exp, projects, skills, lab, blog, contact, clear',
     whoami: 'Sarthak Panda | IIT Delhi Dual Degree CSE (CGPA 9.05, Dept. Rank 8)',
     exp: 'Goldman Sachs GenAI Team (2026) | IIT Delhi SURA SVP Research (2024)',
     projects: 'Linux Gang Scheduler | Smart Block Driver | CUDA Parallel Matrix | TCP-over-UDP SDN',
     skills: 'C/C++, Python, CUDA, Linux Kernel, OpenMP, MPI, PyTorch, MCP, DeepEval, Ragas',
-    tour: 'Opening the interactive engineering tour...',
+    lab: 'Opening the interactive 3D systems lab...',
     blog: 'Notes & articles live at /blog (opening now...)',
     contact: 'cs5221217@iitd.ac.in | github.com/sarthak-panda | linkedin.com/in/panda-sarthak',
   };
@@ -118,7 +118,7 @@ function initTerminal() {
     shellInput.value = '';
 
     if (cmd === 'blog') setTimeout(() => { window.location.href = '/blog'; }, 700);
-    if (cmd === 'tour') document.getElementById('walkthrough')?.scrollIntoView({ behavior: 'smooth' });
+    if (cmd === 'lab') document.getElementById('lab')?.scrollIntoView({ behavior: 'smooth' });
   });
 }
 
