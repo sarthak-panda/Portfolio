@@ -556,7 +556,7 @@
 
   let lastTime = 0;
   function draw() {
-    updateCamera(0.09);
+    updateCamera(1);
     renderer.render(scene, camera);
   }
 
