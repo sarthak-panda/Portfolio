@@ -341,7 +341,7 @@ async function loadGitHubActivity() {
     }
   }
 
-  if (data.contributions && data.contributions.days) {
+  if (data.contributions && Array.isArray(data.contributions.days) && data.contributions.days.length >= 70) {
     renderHeatmap(data.contributions.days);
     totalEl.textContent = `${data.contributions.total} / yr`;
   } else {
