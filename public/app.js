@@ -7,7 +7,7 @@ const PROJECTS = {
     title: 'Linux Kernel Gang Scheduler',
     meta: 'Mar 2025 • Operating Systems • IIT Delhi',
     tags: [{ label: 'C++', cls: 'tag-crimson' }, { label: 'Linux', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
+    url: `https://github.com/${GITHUB_USER}/OS-Course-IITD`,
     points: [
       'Custom Linux gang scheduling class co-scheduling HPC threads simultaneously across cores.',
       'Added kernel syscalls (sys_register_gang, sys_exit_gang, sys_list) and linked-list runqueues.',
@@ -18,7 +18,7 @@ const PROJECTS = {
     title: 'Smart Block Device Driver',
     meta: 'Apr 2025 • Operating Systems • IIT Delhi',
     tags: [{ label: 'C++', cls: 'tag-crimson' }, { label: 'Linux', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
+    url: `https://github.com/${GITHUB_USER}/OS-Course-IITD`,
     points: [
       'Loadable Linux kernel module built on the multi-queue block layer (blk-mq).',
       'Async writes with workqueue-managed in-memory caching and runtime procfs size tuning.',
@@ -29,7 +29,7 @@ const PROJECTS = {
     title: 'CUDA Parallel Matrix Rearrangement',
     meta: 'Apr 2025 • Parallel Programming • IIT Delhi',
     tags: [{ label: 'CUDA', cls: 'tag-emerald' }, { label: 'C++', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
+    url: `https://github.com/${GITHUB_USER}/Sem6`,
     points: [
       'GPU frequency counting across CUDA block threads using lock-free atomic increments.',
       'Shared-memory Blelloch scan (upsweep + downsweep) for O(log n) exclusive prefix sums.',
@@ -81,27 +81,13 @@ function initTerminal() {
     });
   });
 
-  setInterval(() => {
-    const sched = (1.6 + Math.random() * 0.4).toFixed(1);
-    const blk = Math.floor(236 + Math.random() * 14);
-    const cuda = (0.35 + Math.random() * 0.12).toFixed(2);
-    const mcp = Math.floor(295 + Math.random() * 35);
-    const elS = document.getElementById('st-sched-avg');
-    const elB = document.getElementById('st-blk-avg');
-    const elC = document.getElementById('st-cuda-avg');
-    const elM = document.getElementById('st-mcp-avg');
-    if (elS) elS.textContent = `${sched}us`;
-    if (elB) elB.textContent = `${blk}k`;
-    if (elC) elC.textContent = `${cuda}ms`;
-    if (elM) elM.textContent = `${mcp}ms`;
-  }, 2400);
-
   const COMMANDS = {
-    help: 'Commands: whoami, exp, projects, skills, blog, contact, clear',
+    help: 'Commands: whoami, exp, projects, skills, tour, blog, contact, clear',
     whoami: 'Sarthak Panda | IIT Delhi Dual Degree CSE (CGPA 9.05, Dept. Rank 8)',
     exp: 'Goldman Sachs GenAI Team (2026) | IIT Delhi SURA SVP Research (2024)',
     projects: 'Linux Gang Scheduler | Smart Block Driver | CUDA Parallel Matrix | TCP-over-UDP SDN',
     skills: 'C/C++, Python, CUDA, Linux Kernel, OpenMP, MPI, PyTorch, MCP, DeepEval, Ragas',
+    tour: 'Opening the interactive engineering tour...',
     blog: 'Notes & articles live at /blog (opening now...)',
     contact: 'cs5221217@iitd.ac.in | github.com/sarthak-panda | linkedin.com/in/panda-sarthak',
   };
@@ -132,6 +118,7 @@ function initTerminal() {
     shellInput.value = '';
 
     if (cmd === 'blog') setTimeout(() => { window.location.href = '/blog'; }, 700);
+    if (cmd === 'tour') document.getElementById('walkthrough')?.scrollIntoView({ behavior: 'smooth' });
   });
 }
 
@@ -146,22 +133,6 @@ function timeAgo(iso) {
   return `${Math.floor(diffSec / 86400)}d`;
 }
 
-function buildFallbackDays() {
-  const days = [];
-  const today = new Date();
-  const totalDays = 34 * 7;
-  for (let i = totalDays - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const seed = Math.sin(i * 12.9898) * 43758.5453;
-    const r = seed - Math.floor(seed);
-    const level = r > 0.84 ? 4 : r > 0.66 ? 3 : r > 0.44 ? 2 : r > 0.25 ? 1 : 0;
-    const count = level === 0 ? 0 : level * 2 + Math.floor(r * 3);
-    days.push({ date: d.toISOString().slice(0, 10), count, level });
-  }
-  return days;
-}
-
 function renderHeatmap(daysInput) {
   const grid = document.getElementById('heatmap-grid');
   const monthsEl = document.getElementById('heatmap-months');
@@ -169,9 +140,19 @@ function renderHeatmap(daysInput) {
   if (!grid || !monthsEl) return;
 
   const sliceCount = 32 * 7;
-  const days = (daysInput && daysInput.length >= 70 ? daysInput : buildFallbackDays()).slice(-sliceCount);
+  const hasRealData = Array.isArray(daysInput) && daysInput.length >= 70;
 
   grid.innerHTML = '';
+  if (!hasRealData) {
+    monthsEl.innerHTML = '';
+    const empty = document.createElement('p');
+    empty.className = 'heatmap-empty';
+    empty.textContent = 'Contribution data unavailable';
+    grid.appendChild(empty);
+    return;
+  }
+
+  const days = daysInput.slice(-sliceCount);
   monthsEl.innerHTML = '';
 
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -222,9 +203,14 @@ function renderEvents(events) {
   if (!list) return;
   list.innerHTML = '';
 
-  const items = events && events.length
-    ? events.slice(0, 3)
-    : [{ repo: 'sarthak-panda', summary: 'Systems, CUDA & GenAI repositories', url: `https://github.com/${GITHUB_USER}`, createdAt: '' }];
+  const items = Array.isArray(events) ? events.slice(0, 3) : [];
+  if (!items.length) {
+    const empty = document.createElement('li');
+    empty.className = 'commit-item muted';
+    empty.textContent = 'No recent public events available.';
+    list.appendChild(empty);
+    return;
+  }
 
   for (const ev of items) {
     const li = document.createElement('li');
@@ -360,7 +346,7 @@ async function loadGitHubActivity() {
     totalEl.textContent = `${data.contributions.total} / yr`;
   } else {
     renderHeatmap(null);
-    totalEl.textContent = 'Live';
+    totalEl.textContent = 'Unavailable';
   }
 
   renderEvents(data.events);
