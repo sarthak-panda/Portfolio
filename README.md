@@ -9,6 +9,11 @@ Minimalist dark-mode developer portfolio with an animated interactive 3D graph b
 - `seed/blogs.json` & `data/blogs.json`: Starter blog posts and runtime JSON store.
 - `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, and `Sarthak_Panda_CV.pdf`.
 
+## Systems in Motion (3D walkthrough)
+- `public/walkthrough.js` + the `#walkthrough` section: a scroll-driven Three.js scene with one procedural station per flagship project (gang scheduler, block driver, Blelloch scan, TCP AIMD). Almost no text; the motion is the explanation.
+- Three.js (r170) is vendored in `public/vendor/three/` (CSP stays `script-src 'self'`) and is only imported when the section nears the viewport, so the first paint is unaffected.
+- Respects `prefers-reduced-motion`, pauses rendering when off-screen, follows the light/dark toggle, and hides itself if WebGL is unavailable.
+
 ## Blog (`/blog`) and Admin (`/admin`)
 - The blog lives on its own pages: `/blog` (search + tag filter) and `/blog/<slug>` (article with table of contents). It is no longer part of the landing page.
 - Posts are Markdown with **LaTeX math** (rendered by self-hosted KaTeX): `$a^2+b^2=c^2$` inline, `$$ ... $$` for display equations, `\$` for a literal dollar sign. Tables, code fences, quotes, nested lists and figures are supported.

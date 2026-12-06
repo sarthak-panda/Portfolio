@@ -399,7 +399,10 @@ function initProjectModal() {
   }
 
   document.querySelectorAll('.project-card').forEach((card) => {
-    card.addEventListener('click', () => openProject(card.dataset.project));
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return; // let the GitHub arrow link work without opening the modal
+      openProject(card.dataset.project);
+    });
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
