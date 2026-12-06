@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="walkthrough.css" />
 </head>
 <body>
   <!-- Animated 3D Interactive Graph Background -->
@@ -26,6 +27,7 @@
       <nav class="nav-links" id="nav-links" aria-label="Main navigation">
         <a href="#about">About</a>
         <a href="#experience">Experience</a>
+        <a href="#walkthrough">Tour</a>
         <a href="#projects">Projects</a>
         <a href="/blog">Blog</a>
         <a href="#activity">Activity</a>
@@ -64,7 +66,8 @@
           </div>
           <div>
             <h1 class="hero-title">Sarthak Panda</h1>
-            <p class="hero-subtitle">IIT Delhi CSE &bull; Systems, CUDA &amp; GenAI</p>
+            <p class="hero-subtitle">Computer Science &bull; IIT Delhi</p>
+            <p class="hero-note">Systems, parallel computing &amp; AI infrastructure.</p>
           </div>
         </div>
 
@@ -107,18 +110,16 @@
 }</code></pre>
             </div>
 
-            <div class="stats-pane">
-              <div class="stats-header">
-                <span>Linux kernel</span>
-                <span>Avg</span>
-                <span>Load</span>
+            <div class="stats-pane focus-pane">
+              <div class="stats-header focus-header">
+                <span>Engineering focus</span>
+                <span>Selected areas</span>
               </div>
-              <div class="stats-row"><span>sched</span><span id="st-sched-avg">1.8us</span><span id="st-sched-load">98%</span></div>
-              <div class="stats-row"><span>blk-mq</span><span id="st-blk-avg">240k</span><span id="st-blk-load">94%</span></div>
-              <div class="stats-row"><span>cuda</span><span id="st-cuda-avg">0.4ms</span><span id="st-cuda-load">99%</span></div>
-              <div class="stats-row"><span>tcp-sdn</span><span id="st-tcp-avg">12ms</span><span id="st-tcp-load">96%</span></div>
-              <div class="stats-row"><span>mcp-eval</span><span id="st-mcp-avg">312ms</span><span id="st-mcp-load">100%</span></div>
-              <div class="stats-row"><span>cgpa</span><span>9.05</span><span>#8</span></div>
+              <div class="focus-row"><span class="focus-index">01</span><span>Systems &amp; Linux</span></div>
+              <div class="focus-row"><span class="focus-index">02</span><span>Parallel computing</span></div>
+              <div class="focus-row"><span class="focus-index">03</span><span>Networking</span></div>
+              <div class="focus-row"><span class="focus-index">04</span><span>AI infrastructure</span></div>
+              <div class="focus-foot">C++ <span>/</span> CUDA <span>/</span> MCP</div>
             </div>
           </div>
 
@@ -137,7 +138,90 @@
       </div>
     </section>
 
-    <!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
+<!-- Interactive engineering walkthrough -->
+    <section class="tour-section reveal" id="walkthrough" aria-labelledby="tour-heading">
+      <div class="tour-heading">
+        <div>
+          <span class="tour-eyebrow">INTERACTIVE FIELD NOTES</span>
+          <h2 id="tour-heading">Explore the stack<span class="tour-cursor">_</span></h2>
+        </div>
+        <span class="tour-duration">A 30-second engineering tour</span>
+      </div>
+
+      <div class="tour-shell" data-tour="systems">
+        <div class="tour-tabs" role="tablist" aria-label="Engineering areas">
+          <button class="tour-tab is-active" id="tour-tab-systems" type="button" role="tab" aria-selected="true" aria-controls="tour-panel" data-tour-tab="systems">
+            <span>01</span> Systems
+          </button>
+          <button class="tour-tab" id="tour-tab-gpu" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="gpu">
+            <span>02</span> GPU
+          </button>
+          <button class="tour-tab" id="tour-tab-network" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="network">
+            <span>03</span> Networks
+          </button>
+          <button class="tour-tab" id="tour-tab-ai" type="button" role="tab" aria-selected="false" aria-controls="tour-panel" tabindex="-1" data-tour-tab="ai">
+            <span>04</span> GenAI
+          </button>
+        </div>
+
+        <div class="tour-panel" id="tour-panel" role="tabpanel" aria-labelledby="tour-tab-systems" tabindex="0">
+          <div class="tour-copy">
+            <span class="tour-kicker" id="tour-kicker">01 / SYSTEMS</span>
+            <h3 id="tour-title">Coordinating work across cores.</h3>
+            <p id="tour-description">A custom Linux scheduling class keeps cooperating HPC threads progressing together.</p>
+            <div class="tour-tags" id="tour-tags">
+              <span>Linux kernel</span><span>C++</span><span>Concurrency</span>
+            </div>
+            <a class="tour-link" id="tour-link" href="https://github.com/sarthak-panda/OS-Course-IITD" target="_blank" rel="noopener noreferrer">View implementation <span aria-hidden="true">&nearr;</span></a>
+          </div>
+
+          <div class="tour-visual">
+            <div class="tour-visual-top">
+              <span>LIVE SYSTEM MAP</span>
+              <span id="tour-status">CO-SCHEDULING</span>
+            </div>
+            <div class="tour-visual-canvas" id="tour-visual" aria-live="off">
+              <svg class="tour-svg" viewBox="0 0 640 280" role="img" aria-label="Tasks pass through a gang scheduler and are coordinated across three CPU cores.">
+                <path class="map-wire" d="M145 137 H230 M382 137 H445 M445 137 V63 H490 M445 137 V137 H490 M445 137 V211 H490" />
+                <path class="map-wire map-wire-dim" d="M70 92 V182 H118" />
+                <circle class="map-packet packet-one" r="5" cx="180" cy="137" />
+                <circle class="map-packet packet-two" r="5" cx="420" cy="137" />
+                <g class="map-node">
+                  <rect x="28" y="92" width="117" height="90" rx="12" />
+                  <text class="map-label" x="86" y="119" text-anchor="middle">TASK GROUP</text>
+                  <circle class="map-worker" cx="62" cy="145" r="9" /><circle class="map-worker" cx="86" cy="145" r="9" /><circle class="map-worker" cx="110" cy="145" r="9" />
+                  <text class="map-sub" x="86" y="167" text-anchor="middle">3 workers</text>
+                </g>
+                <g class="map-node map-node-main">
+                  <rect x="230" y="91" width="152" height="92" rx="13" />
+                  <text class="map-label" x="306" y="123" text-anchor="middle">GANG SCHEDULER</text>
+                  <text class="map-sub" x="306" y="145" text-anchor="middle">barrier-aware dispatch</text>
+                  <path class="map-accent-line" d="M270 158 H342" />
+                </g>
+                <g class="map-node map-node-core">
+                  <rect x="490" y="35" width="116" height="56" rx="10" /><text class="map-label" x="548" y="59" text-anchor="middle">CPU 0</text><text class="map-sub" x="548" y="76" text-anchor="middle">worker A</text>
+                  <rect x="490" y="109" width="116" height="56" rx="10" /><text class="map-label" x="548" y="133" text-anchor="middle">CPU 1</text><text class="map-sub" x="548" y="150" text-anchor="middle">worker B</text>
+                  <rect x="490" y="183" width="116" height="56" rx="10" /><text class="map-label" x="548" y="207" text-anchor="middle">CPU 2</text><text class="map-sub" x="548" y="224" text-anchor="middle">worker C</text>
+                </g>
+                <text class="map-note" x="306" y="218" text-anchor="middle">IPI-assisted coordination</text>
+              </svg>
+            </div>
+            <div class="tour-visual-bottom"><span><i></i> DATA FLOW</span><span>SELECT A DOMAIN TO EXPLORE</span></div>
+          </div>
+        </div>
+
+        <div class="tour-controls">
+          <div class="tour-progress" aria-hidden="true"><span id="tour-progress-fill"></span></div>
+          <span class="tour-step" id="tour-step">01 <span>/</span> 04</span>
+          <div class="tour-arrows">
+            <button type="button" id="tour-prev" aria-label="Previous area" disabled>&larr;</button>
+            <button type="button" id="tour-next" aria-label="Next area">Next <span aria-hidden="true">&rarr;</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+        <!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
     <section class="bento-section" id="projects">
       <article class="card activity-card spotlight reveal" id="activity">
         <div class="activity-header">
@@ -194,7 +278,7 @@
         <article class="card project-card spotlight reveal" data-project="gang-scheduler" tabindex="0" role="button">
           <div class="card-top">
             <h3>Linux Kernel Gang Scheduler</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
+            <a href="https://github.com/sarthak-panda/OS-Course-IITD target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
           </div>
           <div class="card-bottom">
             <div class="tags">
@@ -214,14 +298,14 @@
               <span class="tag tag-crimson">C++</span>
               <span class="tag tag-slate">Linux</span>
             </div>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
+            <a href="https://github.com/sarthak-panda/OS-Course-IITD target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
           </div>
         </article>
 
         <article class="card project-card spotlight reveal" data-project="cuda-matrix" tabindex="0" role="button">
           <div class="card-top">
             <h3>CUDA Parallel Matrix</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
+            <a href="https://github.com/sarthak-panda/Sem6 target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
           </div>
           <div class="card-bottom">
             <div class="tags">
@@ -335,5 +419,6 @@
 
   <script src="common.js"></script>
   <script src="app.js"></script>
+  <script src="walkthrough.js"></script>
 </body>
 </html>
