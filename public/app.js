@@ -40,7 +40,7 @@ const PROJECTS = {
     title: 'TCP-over-UDP SDN Protocol',
     meta: 'Oct 2024 • Computer Networks • IIT Delhi',
     tags: [{ label: 'Python', cls: 'tag-slate' }, { label: 'C++', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
+    url: `https://github.com/${GITHUB_USER}?tab=repositories`,
     points: [
       'Reliable transport over UDP with cumulative ACKs, timeout resends, and fast recovery.',
       'Implemented TCP Reno (slow-start, AIMD) and TCP Cubic congestion control.',
