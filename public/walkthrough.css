@@ -95,3 +95,7 @@
   .tour-cursor,.packet-one,.packet-two { animation:none !important; }
   .tour-tab,.tour-link,.tour-progress span { transition:none !important; }
 }
+:root[data-theme="light"] .tour-shell[data-tour="systems"] { --tour-accent:#0f766e; --tour-accent-soft:rgba(15,118,110,.10); }
+:root[data-theme="light"] .tour-shell[data-tour="gpu"] { --tour-accent:#7c3aed; --tour-accent-soft:rgba(124,58,237,.10); }
+:root[data-theme="light"] .tour-shell[data-tour="network"] { --tour-accent:#1d4ed8; --tour-accent-soft:rgba(29,78,216,.10); }
+:root[data-theme="light"] .tour-shell[data-tour="ai"] { --tour-accent:#a21caf; --tour-accent-soft:rgba(162,28,175,.10); }
