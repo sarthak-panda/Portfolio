@@ -9,6 +9,12 @@ Minimalist dark-mode developer portfolio with an animated interactive 3D graph b
 - `seed/blogs.json` & `data/blogs.json`: Starter blog posts and runtime JSON store.
 - `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, and `Sarthak_Panda_CV.pdf`.
 
+## Immersive 3D (`public/immersive.js`)
+- **Exploded stack** (`#stack`): isometric User Space / Kernel / Network / Hardware layers that open up on scroll. Each layer animates a piece of the real work (app tiles, gang-scheduler run-queue, blk-mq lanes, TCP packets, CPU cores + CUDA SMs). Hover or click a label to focus a layer.
+- **Four live cards** (`#interests`): CPU package with LGA pin field, CUDA grid launch (image -> blocks -> SMs), network topology, neural / MCP pipeline.
+- Everything is procedural (no external models or textures). Three.js r170 is vendored in `public/vendor/three/`, so CSP stays `script-src 'self'`; it loads only when the sections near the viewport, renders on a single shared loop, pauses off-screen, honours `prefers-reduced-motion`, and falls back cleanly without WebGL.
+- To swap in your own photo or GLB later, replace the relevant `build*` function in `immersive.js`.
+
 ## Blog (`/blog`) and Admin (`/admin`)
 - The blog lives on its own pages: `/blog` (search + tag filter) and `/blog/<slug>` (article with table of contents). It is no longer part of the landing page.
 - Posts are Markdown with **LaTeX math** (rendered by self-hosted KaTeX): `$a^2+b^2=c^2$` inline, `$$ ... $$` for display equations, `\$` for a literal dollar sign. Tables, code fences, quotes, nested lists and figures are supported.
