@@ -1,0 +1,665 @@
+/* ==========================================================================
+   Immersive 3D layer (Three.js, vendored, lazy-loaded)
+   1. #stack      : isometric layered system diagram that "explodes" on scroll
+   2. #interests  : four live 3D cards (CPU package, CUDA grid launch,
+                    network topology, neural / MCP pipeline)
+   Everything is procedural: no external models, textures or CDNs.
+   ========================================================================== */
+'use strict';
+
+(function () {
+  const stackSec = document.getElementById('stack');
+  const interests = document.getElementById('interests');
+  if (!stackSec && !interests) return;
+
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hasWebGL = (() => {
+    try {
+      const c = document.createElement('canvas');
+      return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch { return false; }
+  })();
+  if (!hasWebGL) {
+    document.documentElement.classList.add('no3d');
+    return;
+  }
+
+  let started = false;
+  const gate = new IntersectionObserver((entries) => {
+    if (!started && entries.some((e) => e.isIntersecting)) {
+      started = true;
+      gate.disconnect();
+      import('/vendor/three/three.module.min.js').then(boot).catch(() => document.documentElement.classList.add('no3d'));
+    }
+  }, { rootMargin: '900px 0px' });
+  [stackSec, interests].forEach((el) => el && gate.observe(el));
+
+  /* ------------------------------------------------------------------ */
+  function boot(THREE) {
+    const isLight = () => document.documentElement.getAttribute('data-theme') === 'light';
+    const clamp01 = (x) => Math.min(1, Math.max(0, x));
+    const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const rand = (() => { let s = 1337; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+
+    const tickers = []; // { visible, tick(t, dt) }
+
+    /* ---------- shared helpers ---------- */
+    function textTexture(text, { w = 512, h = 160, bg = '#ffffff', fg = '#0b1020', size = 64, mono = true } = {}) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const x = c.getContext('2d');
+      x.fillStyle = bg; x.fillRect(0, 0, w, h);
+      x.fillStyle = fg;
+      x.font = `700 ${size}px ${mono ? "'JetBrains Mono', ui-monospace, monospace" : "'Inter', system-ui, sans-serif"}`;
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(text, w / 2, h / 2 + 4);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      return t;
+    }
+    function iconTexture(draw, bg) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 160;
+      const x = c.getContext('2d');
+      x.fillStyle = bg; x.fillRect(0, 0, 160, 160);
+      x.strokeStyle = '#fff'; x.fillStyle = '#fff'; x.lineWidth = 9; x.lineCap = 'round'; x.lineJoin = 'round';
+      draw(x);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    function glowTexture() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const x = c.getContext('2d');
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
+    }
+    const GLOW = glowTexture();
+    const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.2, ...o });
+    const emissive = (color, k = 0.5, o = {}) => std(color, { emissive: color, emissiveIntensity: k, ...o });
+
+    /* =====================================================================
+       1. ISOMETRIC LAYERED STACK
+       ===================================================================== */
+    if (stackSec) initStack();
+
+    function initStack() {
+      const canvas = document.getElementById('stack-canvas');
+      const labelHost = document.getElementById('stack-labels');
+      const labelEls = Array.from(labelHost.querySelectorAll('.stack-label'));
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
+      scene.add(new THREE.AmbientLight(0xffffff, 1.15));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+      sun.position.set(9, 16, 7);
+      scene.add(sun);
+      const rim = new THREE.PointLight(0x8b7cf6, 120, 40);
+      rim.position.set(-8, -3, 8);
+      scene.add(rim);
+
+      const SZ = 9;
+      const SLAB = [0x2f7df6, 0x4768f5, 0x6556ee, 0x7a45e8];
+      const LAYERS = [];
+
+      function makeLayer(i) {
+        const g = new THREE.Group();
+        const slabMat = std(SLAB[i], { transparent: true, opacity: 0.93, roughness: 0.3, metalness: 0.1, emissive: SLAB[i], emissiveIntensity: 0.16 });
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(SZ, 0.16, SZ), slabMat);
+        g.add(slab);
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(slab.geometry),
+          new THREE.LineBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.55 })
+        );
+        g.add(edges);
+        const grid = new THREE.GridHelper(SZ - 0.4, 9, 0xffffff, 0xffffff);
+        grid.material.transparent = true; grid.material.opacity = 0.12;
+        grid.position.y = 0.09;
+        g.add(grid);
+        const content = new THREE.Group();
+        content.position.y = 0.1;
+        g.add(content);
+        scene.add(g);
+        const L = { g, slab, slabMat, content, y: 0, glow: 0 };
+        LAYERS.push(L);
+        return L;
+      }
+      for (let i = 0; i < 4; i++) makeLayer(i);
+      const anim = [];
+
+      /* --- L0 user space: app tiles --- */
+      {
+        const c = LAYERS[0].content;
+        const icons = [
+          [(x) => { x.beginPath(); x.moveTo(40, 50); x.lineTo(80, 80); x.lineTo(40, 110); x.stroke(); x.beginPath(); x.moveTo(90, 112); x.lineTo(125, 112); x.stroke(); }, '#0ea5e9'],
+          [(x) => { x.strokeRect(36, 44, 88, 62); x.beginPath(); x.moveTo(60, 106); x.lineTo(52, 128); x.lineTo(82, 106); x.stroke(); }, '#e14258'],
+          [(x) => { for (let k = 0; k < 4; k++) { x.beginPath(); x.moveTo(42, 46 + k * 22); x.lineTo(118 - (k === 3 ? 30 : 0), 46 + k * 22); x.stroke(); } }, '#8b5cf6'],
+          [(x) => { x.beginPath(); x.arc(80, 80, 38, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.moveTo(80, 80); x.lineTo(80, 54); x.moveTo(80, 80); x.lineTo(100, 90); x.stroke(); }, '#10b981'],
+        ];
+        const pos = [[-2.1, -1.8], [1.9, -1.9], [-1.9, 1.9], [2.1, 1.7]];
+        icons.forEach(([draw, bg], i) => {
+          const tile = new THREE.Group();
+          const base = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.28, 1.5), std(0xf5f7ff, { roughness: 0.25 }));
+          const top = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: iconTexture(draw, bg) }));
+          top.rotation.x = -Math.PI / 2; top.position.y = 0.15;
+          tile.add(base, top);
+          tile.position.set(pos[i][0], 0.5, pos[i][1]);
+          c.add(tile);
+          anim.push((t) => { tile.position.y = 0.55 + Math.sin(t * 1.4 + i * 1.7) * 0.12; tile.rotation.y = Math.sin(t * 0.5 + i) * 0.12; });
+        });
+        // central request ring
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 12, 64), emissive(0x7dd3fc, 0.9));
+        ring.rotation.x = Math.PI / 2; ring.position.y = 0.25;
+        c.add(ring);
+        anim.push((t) => { const k = (t * 0.6) % 1; ring.scale.setScalar(1 + k * 1.6); ring.material.opacity = 1 - k; ring.material.transparent = true; });
+      }
+
+      /* --- L1 kernel: scheduler + block layer --- */
+      let taskCubes = [], laneBars = [];
+      {
+        const c = LAYERS[1].content;
+        const mk = (w, d, label, x, z) => {
+          const g = new THREE.Group();
+          const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d), std(0xffffff, { roughness: 0.2 }));
+          const top = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.92, 0.5), new THREE.MeshBasicMaterial({ map: textTexture(label, { w: 640, h: 128, size: 64 }) }));
+          top.rotation.x = -Math.PI / 2; top.position.set(0, 0.26, d / 2 - 0.42);
+          g.add(b, top); g.position.set(x, 0.33, z); c.add(g);
+          return g;
+        };
+        mk(4.0, 2.4, 'gang_sched', -1.9, -1.4);
+        mk(3.2, 2.4, 'blk-mq', 2.4, 1.5);
+        // task tokens marching along the scheduler run-queue
+        for (let i = 0; i < 6; i++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.42), emissive(0xe14258, 0.6));
+          m.userData.i = i; c.add(m); taskCubes.push(m);
+        }
+        for (let i = 0; i < 9; i++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.26), emissive(0x38e2d8, 0.55));
+          m.userData.i = i; c.add(m); laneBars.push(m);
+        }
+        anim.push((t) => {
+          taskCubes.forEach((m) => {
+            const k = ((t * 0.18 + m.userData.i / 6) % 1);
+            const gang = Math.floor(t * 0.9) % 3; // three tasks hop up together = gang
+            m.position.set(-3.5 + k * 3.3, 0.7 + ((m.userData.i % 3 === gang) ? 0.22 + Math.sin(t * 8) * 0.03 : 0), -0.9);
+          });
+          laneBars.forEach((m) => {
+            const lane = m.userData.i % 3;
+            const k = ((t * 0.35 + m.userData.i * 0.31) % 1);
+            m.position.set(0.9 + k * 3.0, 0.62, 0.75 + lane * 0.42 + 0.0);
+          });
+        });
+      }
+
+      /* --- L2 network: nodes, dashed links, packets --- */
+      {
+        const c = LAYERS[2].content;
+        const pts = [[-3, -2.4], [0, -3], [3, -2], [-3.4, 0.4], [0, 0], [3.2, 0.8], [-2, 3], [1.2, 3.2], [3.4, 3]].map(([x, z], i) => new THREE.Vector3(x, 0.45 + (i % 2) * 0.1, z));
+        const cols = [0xe14258, 0x38e2d8, 0xfbbf24, 0x38e2d8, 0xffffff, 0xe14258, 0x34d399, 0x38e2d8, 0xfbbf24];
+        pts.forEach((p, i) => {
+          const n = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.56), emissive(cols[i], 0.6, { roughness: 0.3 }));
+          n.position.copy(p); c.add(n);
+          const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: cols[i], transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+          s.scale.setScalar(1.8); s.position.copy(p); c.add(s);
+        });
+        const edges = [[0, 1], [1, 2], [0, 3], [1, 4], [2, 5], [3, 4], [4, 5], [3, 6], [4, 7], [5, 8], [6, 7], [7, 8], [4, 0], [4, 2]];
+        const linkMat = new THREE.LineDashedMaterial({ color: 0xcfe0ff, dashSize: 0.28, gapSize: 0.18, transparent: true, opacity: 0.75 });
+        edges.forEach(([a, b]) => {
+          const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([pts[a], pts[b]]), linkMat);
+          l.computeLineDistances(); c.add(l);
+        });
+        const packets = Array.from({ length: 12 }, (_, i) => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), emissive(0xffffff, 1.2));
+          c.add(m);
+          return { m, e: edges[i % edges.length], k: rand(), s: 0.25 + rand() * 0.3, dir: rand() > 0.5 ? 1 : -1 };
+        });
+        anim.push((t, dt) => {
+          linkMat.dashOffset -= dt * 0.5;
+          packets.forEach((p) => {
+            p.k += dt * p.s;
+            if (p.k > 1) { p.k = 0; p.e = edges[Math.floor(rand() * edges.length)]; p.dir = rand() > 0.5 ? 1 : -1; }
+            const a = pts[p.e[0]], b = pts[p.e[1]];
+            const k = p.dir > 0 ? p.k : 1 - p.k;
+            p.m.position.lerpVectors(a, b, k);
+          });
+        });
+      }
+
+      /* --- L3 hardware: CPU package, GPU SM array, memory stacks --- */
+      {
+        const c = LAYERS[3].content;
+        const pkg = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.3, 3.3), std(0x1e3a8a, { roughness: 0.35 }));
+        pkg.position.set(-2.2, 0.25, 0.2); c.add(pkg);
+        const die = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.14, 2.0), std(0x60a5fa, { roughness: 0.2, metalness: 0.5 }));
+        die.position.set(-2.2, 0.47, 0.2); c.add(die);
+        const cores = [];
+        for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.34), emissive(0x38e2d8, 0.2));
+          m.position.set(-2.2 + (q - 1.5) * 0.43, 0.6, 0.2 + (r - 1.5) * 0.43);
+          m.userData.row = r; c.add(m); cores.push(m);
+        }
+        for (let i = 0; i < 20; i++) { // package pins
+          const side = i % 4, off = -1.4 + (Math.floor(i / 4) * 0.7);
+          const pin = new THREE.Mesh(new THREE.BoxGeometry(side % 2 ? 0.28 : 0.1, 0.06, side % 2 ? 0.1 : 0.28), std(0xe5e7eb, { metalness: 0.8 }));
+          pin.position.set(-2.2 + (side === 0 ? -1.75 : side === 1 ? off : side === 2 ? 1.75 : off), 0.3, 0.2 + (side === 0 ? off : side === 1 ? -1.75 : side === 2 ? off : 1.75));
+          c.add(pin);
+        }
+        const sms = [];
+        for (let r = 0; r < 4; r++) for (let q = 0; q < 6; q++) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.42), emissive(0x34d399, 0.15));
+          m.position.set(1.0 + q * 0.55, 0.42, -1.4 + r * 0.55); c.add(m); sms.push(m);
+        }
+        const mem = [];
+        for (let s = 0; s < 2; s++) for (let k = 0; k < 5; k++) {
+          const d = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.14, 32), std(0xc7d2fe, { metalness: 0.4 }));
+          d.position.set(1.9 + s * 1.35, 0.3 + k * 0.17, 2.0 - s * 0.5); c.add(d); mem.push(d);
+        }
+        anim.push((t) => {
+          const gang = Math.floor(t * 0.9) % 4;
+          cores.forEach((m) => { const on = m.userData.row === gang; m.material.emissiveIntensity += ((on ? 1.1 : 0.15) - m.material.emissiveIntensity) * 0.15; });
+          sms.forEach((m, i) => { m.material.emissiveIntensity = 0.25 + 0.55 * Math.max(0, Math.sin(t * 2.2 - (i % 6) * 0.7 - Math.floor(i / 6) * 0.5)); });
+        });
+      }
+
+      /* --- vertical connectors + request pulses --- */
+      const cornerXZ = [[-SZ / 2 + 0.2, SZ / 2 - 0.2], [SZ / 2 - 0.2, -SZ / 2 + 0.2]];
+      const connMat = new THREE.LineDashedMaterial({ color: 0x9db8ff, dashSize: 0.3, gapSize: 0.22, transparent: true, opacity: 0.7 });
+      const conns = cornerXZ.map(() => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+        const l = new THREE.Line(g, connMat); scene.add(l); return l;
+      });
+      const pulses = Array.from({ length: 5 }, (_, i) => {
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: i % 2 ? 0xe14258 : 0x38e2d8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        s.scale.setScalar(1.3); g.add(s); scene.add(g);
+        return { g, c: i % 2, off: i / 5, dir: i % 2 ? 1 : -1, sp: 0.16 + (i % 3) * 0.05 };
+      });
+
+      /* --- state: scroll progress, hover, pointer --- */
+      const pointer = { x: 0, y: 0, nx: 9, ny: 9 };
+      let p = 0, pS = 0, hover = -1, active = -1;
+      const ray = new THREE.Raycaster();
+      const v3 = new THREE.Vector3();
+
+      function progress() {
+        const r = stackSec.getBoundingClientRect();
+        const total = r.height - window.innerHeight;
+        return total > 0 ? clamp01(-r.top / total) : 0;
+      }
+      window.addEventListener('scroll', () => { p = progress(); }, { passive: true });
+      window.addEventListener('pointermove', (e) => {
+        pointer.x = (e.clientX / innerWidth - 0.5) * 2; pointer.y = (e.clientY / innerHeight - 0.5) * 2;
+        const r = canvas.getBoundingClientRect();
+        pointer.nx = ((e.clientX - r.left) / r.width) * 2 - 1; pointer.ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
+      }, { passive: true });
+      labelEls.forEach((el, i) => {
+        el.addEventListener('click', () => {
+          const r = stackSec.getBoundingClientRect();
+          const total = r.height - innerHeight;
+          const tp = 0.3 + (i + 0.5) / 4 * 0.7;
+          scrollTo({ top: scrollY + r.top + tp * total, behavior: reduced ? 'auto' : 'smooth' });
+        });
+        el.addEventListener('pointerenter', () => { hover = i; });
+        el.addEventListener('pointerleave', () => { hover = -1; });
+      });
+
+      function resize() {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      new ResizeObserver(resize).observe(canvas);
+      resize();
+
+      const entry = { visible: true, tick };
+      tickers.push(entry);
+      new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }).observe(canvas);
+      p = pS = progress();
+
+      function tick(t, dt) {
+        pS += (p - pS) * (reduced ? 1 : 1 - Math.exp(-dt * 6));
+        const e = smooth(pS / 0.3);                       // explode amount
+        const idx = pS < 0.3 ? -1 : Math.min(3, Math.floor((pS - 0.3) / 0.7 * 4));
+        active = idx;
+        const gap = lerp(1.7, 4.5, e);
+
+        // hover from the 3D scene
+        ray.setFromCamera({ x: pointer.nx, y: pointer.ny }, camera);
+        const hit = ray.intersectObjects(LAYERS.map((L) => L.slab), false)[0];
+        const h3d = hit ? LAYERS.findIndex((L) => L.slab === hit.object) : -1;
+        const hot = hover >= 0 ? hover : h3d;
+
+        LAYERS.forEach((L, i) => {
+          const targetY = (1.5 - i) * gap;
+          L.y += (targetY - L.y) * (reduced ? 1 : 1 - Math.exp(-dt * 7));
+          L.g.position.y = L.y;
+          const on = i === active || i === hot;
+          L.glow += ((on ? 1 : 0) - L.glow) * (1 - Math.exp(-dt * 8));
+          L.slabMat.emissiveIntensity = 0.16 + L.glow * 0.55;
+          L.slabMat.opacity = e > 0.5 ? (active >= 0 && i !== active && i !== hot ? 0.5 : 0.78) : 0.93;
+          L.g.position.x = L.glow * 0.0;
+        });
+
+        anim.forEach((f) => f(t, dt));
+
+        // connectors + pulses
+        const top = LAYERS[0].y, bot = LAYERS[3].y;
+        conns.forEach((l, ci) => {
+          const a = l.geometry.attributes.position;
+          a.setXYZ(0, cornerXZ[ci][0], top, cornerXZ[ci][1]);
+          a.setXYZ(1, cornerXZ[ci][0], bot, cornerXZ[ci][1]);
+          a.needsUpdate = true; l.computeLineDistances();
+        });
+        connMat.dashOffset -= dt * 0.6;
+        pulses.forEach((q) => {
+          const k = (t * q.sp + q.off) % 1;
+          const y = q.dir < 0 ? lerp(top, bot, k) : lerp(bot, top, k);
+          q.g.position.set(cornerXZ[q.c][0], y, cornerXZ[q.c][1]);
+        });
+
+        // camera: gentle orbit tied to scroll + pointer parallax
+        const aspect = camera.aspect;
+        const dist = (27 + e * 17) * (aspect < 0.85 ? 1.6 : 1);
+        const az = Math.PI / 4 + (pS - 0.5) * 0.5 + pointer.x * 0.07 + (reduced ? 0 : Math.sin(t * 0.2) * 0.04);
+        const el = 0.58 - e * 0.1 - pointer.y * 0.04;
+        camera.position.set(Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
+        camera.lookAt(0, 0, 0);
+
+        // project labels
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        labelEls.forEach((el2, i) => {
+          const side = i % 2 === 0 ? 1 : -1;
+          v3.set(side * (SZ / 2 + 0.2), LAYERS[i].y, -side * (SZ / 2 + 0.2)).project(camera);
+          const bw = (el2.firstElementChild ? el2.firstElementChild.offsetWidth : 120) + 34;
+          let sx = (v3.x * 0.5 + 0.5) * w;
+          sx = side > 0 ? Math.min(sx, w - 8 - bw) : Math.max(sx, 8 + bw); // keep labels on screen
+          el2.style.transform = `translate(${sx}px, ${(-v3.y * 0.5 + 0.5) * h}px)`;
+          el2.classList.toggle('on', i === active || i === hot);
+          el2.classList.toggle('dim', active >= 0 && i !== active && i !== hot);
+        });
+        stackSec.classList.toggle('exploded', e > 0.6);
+        renderer.render(scene, camera);
+      }
+      stackSec.classList.add('ready');
+    }
+
+    /* =====================================================================
+       2. FOUR LIVE 3D CARDS
+       ===================================================================== */
+    function mini(card, build) {
+      const canvas = card.querySelector('canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+      scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+      const d = new THREE.DirectionalLight(0xffffff, 2.6);
+      d.position.set(5, 9, 7); scene.add(d);
+      const api = build(scene, camera);
+      const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
+      card.addEventListener('pointermove', (e) => {
+        const r = canvas.getBoundingClientRect();
+        ptr.tx = ((e.clientX - r.left) / r.width - 0.5) * 2; ptr.ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      });
+      card.addEventListener('pointerleave', () => { ptr.tx = 0; ptr.ty = 0; });
+      function resize() {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+      }
+      new ResizeObserver(resize).observe(canvas); resize();
+      const entry = {
+        visible: false,
+        tick(t, dt) {
+          const k = 1 - Math.exp(-dt * 4);
+          ptr.x += (ptr.tx - ptr.x) * k; ptr.y += (ptr.ty - ptr.y) * k;
+          api.update(t, dt, ptr);
+          renderer.render(scene, camera);
+        },
+      };
+      tickers.push(entry);
+      new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }, { rootMargin: '80px' }).observe(card);
+      card.classList.add('live');
+    }
+
+    const cards = interests ? interests.querySelectorAll('.tech-card') : [];
+    const builders = { cpu: buildCPU, cuda: buildCuda, net: buildNet, ai: buildAI };
+    cards.forEach((c) => { const b = builders[c.dataset.scene]; if (b) mini(c, b); });
+
+    /* ---------- Systems: CPU package with LGA pin field ---------- */
+    function buildCPU(scene, camera) {
+      const g = new THREE.Group(); scene.add(g);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(11, 0.4, 7.6), std(0x1b2030, { roughness: 0.7 }));
+      board.position.y = -0.3; g.add(board);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.22, 6.6), std(0x1d222d, { roughness: 0.6 }));
+      frame.position.y = -0.02; g.add(frame);
+      const NX = 46, NZ = 34, S = 0.18;
+      const spots = [];
+      for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+        const x = (i - (NX - 1) / 2) * S, z = (j - (NZ - 1) / 2) * S;
+        if (Math.abs(x) < 1.2 && Math.abs(z) < 0.95) continue; // cut-out for cap cluster
+        spots.push([x, z]);
+      }
+      const pins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.052, 0.052, 0.12, 8), std(0xffffff, { metalness: 0.7, roughness: 0.3, emissive: 0x8a6a2a, emissiveIntensity: 0.55 }), spots.length);
+      const m4 = new THREE.Matrix4(), col = new THREE.Color();
+      const gold = new THREE.Color(0xd6ad5c), hot = new THREE.Color(0xfff2c2);
+      spots.forEach(([x, z], i) => { m4.setPosition(x, 0.15, z); pins.setMatrixAt(i, m4); pins.setColorAt(i, gold); });
+      g.add(pins);
+      // capacitor cluster
+      const capMat = std(0x4b5160, { metalness: 0.6, roughness: 0.4 });
+      for (let i = 0; i < 9; i++) for (let j = 0; j < 5; j++) {
+        const c = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.12), capMat);
+        c.position.set((i - 4) * 0.26, 0.12, (j - 2) * 0.33); g.add(c);
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.13), std(0xd6ad5c, { metalness: 0.9 }));
+        tip.position.set((i - 4) * 0.26 - 0.1, 0.12, (j - 2) * 0.33); g.add(tip);
+      }
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: 0x38e2d8, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(6, 4, 1); glow.position.set(0, 0.3, 0); g.add(glow);
+      camera.position.set(0, 11.5, 10.5); camera.lookAt(0, 0, 0.2);
+      return {
+        update(t, dt, ptr) {
+          g.rotation.set(0.0 + ptr.y * 0.1, Math.sin(t * 0.25) * 0.4 + ptr.x * 0.35, 0);
+          for (let i = 0; i < spots.length; i++) {
+            const [x, z] = spots[i];
+            const b = Math.pow(0.5 + 0.5 * Math.sin(t * 2.4 - (x + z) * 0.9), 6);
+            pins.setColorAt(i, col.copy(gold).lerp(hot, b));
+          }
+          pins.instanceColor.needsUpdate = true;
+          glow.material.opacity = 0.25 + 0.12 * Math.sin(t * 1.6);
+        },
+      };
+    }
+
+    /* ---------- Parallel: CUDA grid launch (image -> tiles -> SMs) ---------- */
+    function buildCuda(scene, camera) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const x = cv.getContext('2d');
+      const bg = x.createRadialGradient(128, 128, 10, 128, 128, 190);
+      bg.addColorStop(0, '#3b6b2a'); bg.addColorStop(1, '#10230f');
+      x.fillStyle = bg; x.fillRect(0, 0, 256, 256);
+      for (let k = 0; k < 18; k++) {
+        x.save(); x.translate(128, 128); x.rotate((k / 18) * Math.PI * 2);
+        const gr = x.createLinearGradient(0, 20, 0, 100); gr.addColorStop(0, '#f1f5f9'); gr.addColorStop(1, '#ffffff');
+        x.fillStyle = gr; x.beginPath(); x.ellipse(0, 62, 15, 46, 0, 0, Math.PI * 2); x.fill(); x.restore();
+      }
+      const cg = x.createRadialGradient(128, 128, 2, 128, 128, 30); cg.addColorStop(0, '#fde047'); cg.addColorStop(1, '#f59e0b');
+      x.fillStyle = cg; x.beginPath(); x.arc(128, 128, 30, 0, Math.PI * 2); x.fill();
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+
+      const N = 8, group = new THREE.Group(); scene.add(group);
+      const tiles = [];
+      const A0 = -4.3, B0 = 0, C0 = 4.0;
+      for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
+        const geo = new THREE.PlaneGeometry(1, 1);
+        const uv = geo.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (q + uv.getX(i)) / N, 1 - (r + 1 - uv.getY(i)) / N);
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+        const ts = 2.6 / N;
+        const a = new THREE.Vector3(A0 + (q - (N - 1) / 2) * ts, ((N - 1) / 2 - r) * ts, 0);
+        const b = new THREE.Vector3(B0 + (q - (N - 1) / 2) * (ts * 1.25), ((N - 1) / 2 - r) * (ts * 1.25), 0.0);
+        const c = new THREE.Vector3(C0 + (q - (N - 1) / 2) * 0.4, ((N - 1) / 2 - r) * 0.4, 0.0);
+        const cell = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.33, 0.12), emissive(0x76b900, 0.0, { roughness: 0.5 }));
+        cell.position.copy(c).add(new THREE.Vector3(0, 0, -0.1)); group.add(cell);
+        mesh.scale.setScalar(ts); group.add(mesh);
+        tiles.push({ mesh, a, b, c, cell, ts, delay: (q + r) * 0.0045 });
+      }
+      const arrows = [-2.7, 2.2].map((px) => {
+        const m = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 3), emissive(0x76b900, 0.9));
+        m.rotation.z = -Math.PI / 2; m.position.set(px === -2.7 ? -2.1 : 1.9, 0, 0); group.add(m); return m;
+      });
+      camera.position.set(0, 0, 11.2); camera.lookAt(0, 0, 0);
+      return {
+        update(t, dt, ptr) {
+          const u = (t % 9) / 9;
+          const s1 = smooth((u - 0.1) / 0.18);
+          const R = 1 - smooth((u - 0.82) / 0.16);
+          group.rotation.set(ptr.y * 0.12, ptr.x * 0.2, 0);
+          tiles.forEach((T, i) => {
+            const s2 = smooth((u - 0.36 - T.delay * 6) / 0.2);
+            const s = (s1 + s2) * R;
+            const pos = s <= 1 ? T.a.clone().lerp(T.b, s) : T.b.clone().lerp(T.c, s - 1);
+            pos.z = Math.sin(clamp01(s > 1 ? s - 1 : s) * Math.PI) * 0.6;
+            T.mesh.position.copy(pos);
+            T.mesh.scale.setScalar(s <= 1 ? lerp(T.ts, T.ts * 1.0, s) : lerp(T.ts, 0.34, s - 1));
+            const act = smooth(s - 1) * R;
+            T.cell.material.emissiveIntensity = act * (0.45 + 0.45 * Math.sin(t * 5 + i * 0.6));
+          });
+          arrows.forEach((m, i) => { m.scale.setScalar(1 + 0.12 * Math.sin(t * 4 + i)); });
+        },
+      };
+    }
+
+    /* ---------- Networking: topology graph with flowing packets ---------- */
+    function buildNet(scene, camera) {
+      const g = new THREE.Group(); scene.add(g);
+      const N = 13, nodes = [];
+      const roleCols = [0xe14258, 0x38e2d8, 0xfbbf24, 0x8b7cf6, 0x34d399];
+      for (let i = 0; i < N; i++) {
+        const a = rand() * Math.PI * 2, r = 1.5 + rand() * 3.2;
+        const pos = i === 0 ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(Math.cos(a) * r * 1.35, (rand() - 0.5) * 3.2, Math.sin(a) * r * 0.9);
+        const col = i === 0 ? 0xffffff : roleCols[i % roleCols.length];
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), emissive(col, 0.55, { roughness: 0.3 }));
+        box.position.copy(pos); g.add(box);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: col, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
+        halo.scale.setScalar(i === 0 ? 3 : 2); halo.position.copy(pos); g.add(halo);
+        nodes.push({ pos, box, col });
+      }
+      const edges = [], seen = new Set();
+      nodes.forEach((n, i) => {
+        nodes.map((m, j) => [j, n.pos.distanceTo(m.pos)]).filter(([j]) => j !== i).sort((a, b) => a[1] - b[1]).slice(0, i === 0 ? 5 : 2).forEach(([j]) => {
+          const key = Math.min(i, j) + '-' + Math.max(i, j);
+          if (!seen.has(key)) { seen.add(key); edges.push([i, j]); }
+        });
+      });
+      const linkMat = new THREE.LineDashedMaterial({ color: 0xa3e635, dashSize: 0.3, gapSize: 0.2, transparent: true, opacity: 0.8 });
+      const linkMat2 = new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.3, gapSize: 0.2, transparent: true, opacity: 0.8 });
+      edges.forEach(([a, b], i) => {
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([nodes[a].pos, nodes[b].pos]), i % 2 ? linkMat : linkMat2);
+        l.computeLineDistances(); g.add(l);
+      });
+      const adj = nodes.map((_, i) => edges.filter((e) => e.includes(i)));
+      const packets = Array.from({ length: 22 }, () => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), emissive(0xffffff, 1.4));
+        g.add(m); const e = edges[Math.floor(rand() * edges.length)];
+        return { m, from: e[0], to: e[1], k: rand(), s: 0.3 + rand() * 0.35 };
+      });
+      camera.position.set(0, 4.5, 14.5); camera.lookAt(0, 0, 0);
+      return {
+        update(t, dt, ptr) {
+          g.rotation.set(ptr.y * 0.15, t * 0.15 + ptr.x * 0.4, 0);
+          linkMat.dashOffset -= dt * 0.7; linkMat2.dashOffset += dt * 0.7;
+          nodes.forEach((n, i) => { n.box.rotation.y = t * 0.6 + i; n.box.scale.setScalar(1 + 0.08 * Math.sin(t * 2 + i)); });
+          packets.forEach((p) => {
+            p.k += dt * p.s;
+            if (p.k >= 1) {
+              p.k = 0; const prev = p.from; p.from = p.to;
+              const opts = adj[p.from]; const pick = opts[Math.floor(rand() * opts.length)];
+              p.to = pick[0] === p.from ? pick[1] : pick[0];
+              if (p.to === prev && opts.length > 1) p.to = (pick[0] === p.from ? pick[1] : pick[0]);
+            }
+            p.m.position.lerpVectors(nodes[p.from].pos, nodes[p.to].pos, p.k);
+          });
+        },
+      };
+    }
+
+    /* ---------- AI infrastructure: layered network with data flow ---------- */
+    function buildAI(scene, camera) {
+      const g = new THREE.Group(); scene.add(g);
+      const sizes = [4, 8, 8, 8, 4];
+      const stops = [0x2f8cff, 0xf5a623, 0xc040e0, 0x2fd08a];
+      const layers = sizes.map((n, li) => Array.from({ length: n }, (_, i) =>
+        new THREE.Vector3(-5.2 + li * 2.6, (i - (n - 1) / 2) * (n === 4 ? 1.35 : 0.72), Math.sin(i * 1.7 + li) * 0.5)));
+      layers.forEach((L, li) => L.forEach((p) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(li === 0 || li === 4 ? 0.2 : 0.14, 16, 12), std(0xd1d5db, { metalness: 0.7, roughness: 0.25, emissive: 0x334155, emissiveIntensity: 0.4 }));
+        m.position.copy(p); g.add(m);
+      }));
+      const curves = [];
+      const pos = [], colr = [];
+      for (let li = 0; li < 4; li++) {
+        const ca = new THREE.Color(stops[li]), cb = new THREE.Color(stops[Math.min(3, li + 1)]);
+        layers[li].forEach((a) => layers[li + 1].forEach((b) => {
+          if (rand() > 0.62) return;
+          const mid = a.clone().lerp(b, 0.5); mid.z += (rand() - 0.5) * 2.2; mid.y += (rand() - 0.5) * 0.6;
+          const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+          const pts = curve.getPoints(20);
+          pts.forEach((p, k) => {
+            if (k < pts.length - 1) {
+              const q = pts[k + 1], c1 = ca.clone().lerp(cb, k / 20), c2 = ca.clone().lerp(cb, (k + 1) / 20);
+              pos.push(p.x, p.y, p.z, q.x, q.y, q.z); colr.push(c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
+            }
+          });
+          curves.push({ pts, ca, cb });
+        }));
+      }
+      const lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      lg.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+      g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.4 })));
+      const NP = 260;
+      const pg = new THREE.BufferGeometry();
+      const pp = new Float32Array(NP * 3), pc = new Float32Array(NP * 3);
+      pg.setAttribute('position', new THREE.BufferAttribute(pp, 3));
+      pg.setAttribute('color', new THREE.BufferAttribute(pc, 3));
+      const parts = Array.from({ length: NP }, () => ({ c: curves[Math.floor(rand() * curves.length)], k: rand(), s: 0.12 + rand() * 0.25 }));
+      g.add(new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.2, map: GLOW, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })));
+      const tmp = new THREE.Color();
+      camera.position.set(0, 1.2, 14); camera.lookAt(0, 0, 0);
+      return {
+        update(t, dt, ptr) {
+          g.rotation.set(ptr.y * 0.12, Math.sin(t * 0.3) * 0.28 + ptr.x * 0.4, 0);
+          parts.forEach((q, i) => {
+            q.k += dt * q.s; if (q.k >= 1) { q.k = 0; q.c = curves[Math.floor(rand() * curves.length)]; }
+            const f = q.k * 20, i0 = Math.floor(f), i1 = Math.min(20, i0 + 1), a = q.c.pts[i0], b = q.c.pts[i1];
+            pp[i * 3] = lerp(a.x, b.x, f - i0); pp[i * 3 + 1] = lerp(a.y, b.y, f - i0); pp[i * 3 + 2] = lerp(a.z, b.z, f - i0);
+            tmp.copy(q.c.ca).lerp(q.c.cb, q.k); pc[i * 3] = tmp.r; pc[i * 3 + 1] = tmp.g; pc[i * 3 + 2] = tmp.b;
+          });
+          pg.attributes.position.needsUpdate = true; pg.attributes.color.needsUpdate = true;
+        },
+      };
+    }
+
+    /* ---------- single shared render loop ---------- */
+    const clock = new THREE.Clock();
+    let prev = 0;
+    (function loop() {
+      requestAnimationFrame(loop);
+      const now = clock.getElapsedTime();
+      const dt = Math.min(now - prev, 0.1); prev = now;
+      const t = reduced ? 3.2 : now;
+      for (const e of tickers) if (e.visible || reduced) e.tick(t, reduced ? 0.016 : dt);
+    })();
+  }
+})();

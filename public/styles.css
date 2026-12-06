@@ -1706,3 +1706,143 @@ a {
   overscroll-behavior-x: contain;
   scrollbar-gutter: auto;
 }
+
+/* ==========================================================================
+   Immersive 3D: exploded stack + live technical-interest cards
+   ========================================================================== */
+.stack {
+  position: relative;
+  height: 380vh;
+  margin: 10px calc(50% - 50vw) 0;
+}
+.stack-sticky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+}
+.stack-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.stack.ready .stack-canvas { opacity: 1; }
+.stack-labels { position: absolute; inset: 0; pointer-events: none; }
+.stack-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  will-change: transform;
+}
+.stack.ready .stack-label { opacity: 1; }
+.stack-label.dim { opacity: 0.35; }
+.lab-body {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  white-space: nowrap;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(var(--panel-rgb), 0.72);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.25s ease, background 0.25s ease;
+}
+.stack-label.right .lab-body { left: 26px; top: 0; transform: translateY(-50%); }
+.stack-label.left .lab-body { right: 26px; top: 0; transform: translateY(-50%); text-align: right; }
+.lab-body::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 26px;
+  height: 1px;
+  background: var(--text-muted);
+}
+.stack-label.right .lab-body::before { right: 100%; }
+.stack-label.left .lab-body::before { left: 100%; }
+.lab-body b { font-size: 1.05rem; font-weight: 700; color: var(--text-strong); letter-spacing: -0.01em; }
+.lab-body i {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease, opacity 0.3s ease;
+}
+.stack.exploded .lab-body i, .stack-label.on .lab-body i { max-height: 1.4em; opacity: 1; }
+.stack-label.on .lab-body { border-color: var(--cyan); background: rgba(var(--panel-rgb), 0.92); }
+.stack-label:focus-visible .lab-body { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.stack-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4vh;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  transition: opacity 0.4s ease;
+}
+.stack.exploded .stack-hint { opacity: 0; }
+.hint-line { width: 1px; height: 28px; background: linear-gradient(var(--cyan), transparent); animation: hint-drop 1.8s ease-in-out infinite; }
+@keyframes hint-drop { 0% { transform: scaleY(0); transform-origin: top; } 50% { transform: scaleY(1); transform-origin: top; } 51% { transform-origin: bottom; } 100% { transform: scaleY(0); transform-origin: bottom; } }
+
+/* ---------------- Areas of technical interest ---------------- */
+.interests { margin: 40px 0 70px; }
+.interests-title {
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+  margin-bottom: 26px;
+}
+.interests-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 36px 28px; }
+.tech-card h3 { font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text-strong); margin-top: 16px; }
+.tech-card p { margin-top: 6px; color: var(--text-secondary); font-size: 1.02rem; font-weight: 500; }
+.tech-visual {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(56, 226, 216, 0.10), transparent 60%),
+    linear-gradient(160deg, #0b0e16, #05060a);
+  transition: border-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.tech-card:hover .tech-visual { border-color: var(--border-hover); transform: translateY(-3px); box-shadow: 0 18px 50px -20px rgba(56, 226, 216, 0.35); }
+.tech-visual canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.7s ease; }
+.tech-card.live .tech-visual canvas { opacity: 1; }
+
+/* No WebGL: collapse the sticky stack, keep cards as dark gradient tiles */
+.no3d .stack { display: none; }
+@media (max-width: 760px) {
+  .interests-grid { grid-template-columns: 1fr; }
+  .stack { height: 340vh; }
+  .lab-body { padding: 6px 10px; }
+  .lab-body b { font-size: 0.9rem; }
+  .lab-body i { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .hint-line { animation: none; } }
