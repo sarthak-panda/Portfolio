@@ -11,9 +11,13 @@ services:
         value: "10000"
       - key: GITHUB_USERNAME
         value: sarthak-panda
-      - key: BLOG_ADMIN_PASSWORD
+      # --- Admin sign-in (generate the hash locally: `npm run hash-password`) ---
+      - key: ADMIN_USERNAME
         sync: false
-      - key: SESSION_SECRET
-        generateValue: true
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      # Optional but recommended: 2FA (generate with `npm run totp-setup`)
+      - key: ADMIN_TOTP_SECRET
+        sync: false
       # Optional: mount a Render Persistent Disk at /var/data and set DATA_DIR=/var/data
       # Optional: add GITHUB_TOKEN for higher GitHub API rate limits

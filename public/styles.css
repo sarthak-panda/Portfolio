@@ -1675,3 +1675,34 @@ a {
   background: linear-gradient(135deg, rgba(200, 30, 58, 0.16), rgba(13, 148, 136, 0.18));
   border-color: rgba(200, 30, 58, 0.45);
 }
+
+
+/* ---------------- Scrollbars (slim, themed, no arrow buttons) ---------------- */
+:root {
+  --scroll-thumb: rgba(var(--ink-rgb), 0.22);
+  --scroll-thumb-hover: rgba(56, 226, 216, 0.55);
+}
+:root[data-theme="light"] { --scroll-thumb-hover: rgba(13, 148, 136, 0.6); }
+
+/* Chrome / Edge / Safari: fully custom bar, no arrow buttons */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: content-box; }
+
+/* Firefox */
+@-moz-document url-prefix() {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+}
+
+/* keep horizontal scrollers tidy: reserve no space, scroll smoothly, don't trap the page scroll */
+.heatmap-wrapper, .code-pane, .shell-output, .prose pre, .table-wrap, .math-display {
+  overscroll-behavior-x: contain;
+  scrollbar-gutter: auto;
+}
