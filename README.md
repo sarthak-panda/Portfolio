@@ -7,7 +7,7 @@ Minimalist dark-mode developer portfolio with an animated interactive 3D graph b
 - `render.yaml`: Render Blueprint for 1-click Docker Web Service deployment.
 - `server.js`: Static file server, cached `/api/github` proxy, signed HttpOnly admin auth, and `/api/blogs` CRUD API.
 - `seed/blogs.json` & `data/blogs.json`: Starter blog posts and runtime JSON store.
-- `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, and `Sarthak_Panda_CV.pdf`.
+- `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, `profile-avatar.jpg`, and `Sarthak_Panda_CV.pdf`.
 
 ## Blog (`/blog`) and Admin (`/admin`)
 - The blog lives on its own pages: `/blog` (search + tag filter) and `/blog/<slug>` (article with table of contents). It is no longer part of the landing page.
