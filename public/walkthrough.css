@@ -91,3 +91,5 @@
 @media (prefers-reduced-motion:reduce) {
   .lab-station,.lab-station-mark,.lab-project-link,.lab-overview { transition:none!important; }
 }
+
+.lab-fallback[hidden] { display:none !important; }
