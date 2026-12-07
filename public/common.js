@@ -79,6 +79,7 @@ function initGraphBackground() {
   const maxDist = 165;
 
   function tick() {
+    if (document.body.classList.contains('bg-paused') || document.hidden) { requestAnimationFrame(tick); return; } // 3D stack is playing
     ctx.clearRect(0, 0, width, height);
 
     for (const n of nodes) {

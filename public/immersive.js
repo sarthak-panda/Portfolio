@@ -43,6 +43,9 @@
     const rand = (() => { let s = 1337; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
     const tickers = []; // { visible, tick(t, dt) }
+    // Reduced motion: keep the ambient scenes alive (they are contained, decorative loops) but calmer.
+    // Freezing them looked like a bug on Windows machines that have OS animation effects turned off.
+    const TS = reduced ? 0.45 : 1;
 
     /* ---------- shared helpers ---------- */
     function textTexture(text, { w = 512, h = 160, bg = '#ffffff', fg = '#0b1020', size = 64, mono = true } = {}) {
@@ -286,70 +289,112 @@
       });
 
       /* --- state: scroll progress, hover, pointer --- */
+      const panel = document.getElementById('stack-panel');
+      const items = Array.from(panel.querySelectorAll('.d-item'));
+      const STEPS = items.length;
+      const layerOf = items.map((it) => Number(it.dataset.layer));
+      const countEl = document.getElementById('panel-count');
+      const railFill = document.getElementById('panel-rail-fill');
       const pointer = { x: 0, y: 0, nx: 9, ny: 9 };
-      let p = 0, pS = 0, hover = -1, active = -1;
+      let p = 0, pS = 0, hover = -1, step = -1, camY = 0;
+      let W = 1, H = 1;
+      const bw = [120, 120, 120, 120];
       const ray = new THREE.Raycaster();
       const v3 = new THREE.Vector3();
-
-      function progress() {
+      const scrollToP = (tp) => {
         const r = stackSec.getBoundingClientRect();
-        const total = r.height - window.innerHeight;
-        return total > 0 ? clamp01(-r.top / total) : 0;
+        const total = r.height - innerHeight;
+        scrollTo({ top: scrollY + r.top + tp * total, behavior: reduced ? 'auto' : 'smooth' });
+      };
+
+      function setStep(s) {
+        if (s === step) return;
+        step = s;
+        items.forEach((it, i) => {
+          const on = i === s;
+          it.classList.toggle('on', on);
+          it.setAttribute('aria-expanded', on ? 'true' : 'false');
+        });
+        if (countEl) countEl.textContent = `${s + 1} / ${STEPS}`;
+        // keep the open card in view inside the panel's own scroll area (mobile)
+        const list = items[s].parentElement;
+        if (list && list.scrollHeight > list.clientHeight) list.scrollTo({ top: Math.max(0, items[s].offsetTop - 8), behavior: 'smooth' });
       }
-      window.addEventListener('scroll', () => { p = progress(); }, { passive: true });
+      items.forEach((it, i) => {
+        const go = () => scrollToP((i + 0.5) / STEPS);
+        it.addEventListener('click', (e) => { if (!e.target.closest('a')) go(); });
+        it.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      });
+      labelEls.forEach((el, i) => {
+        el.addEventListener('click', () => scrollToP((layerOf.indexOf(i) + 0.5) / STEPS));
+        el.addEventListener('pointerenter', () => { hover = i; });
+        el.addEventListener('pointerleave', () => { hover = -1; });
+      });
       window.addEventListener('pointermove', (e) => {
         pointer.x = (e.clientX / innerWidth - 0.5) * 2; pointer.y = (e.clientY / innerHeight - 0.5) * 2;
         const r = canvas.getBoundingClientRect();
         pointer.nx = ((e.clientX - r.left) / r.width) * 2 - 1; pointer.ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
       }, { passive: true });
-      labelEls.forEach((el, i) => {
-        el.addEventListener('click', () => {
-          const r = stackSec.getBoundingClientRect();
-          const total = r.height - innerHeight;
-          const tp = 0.3 + (i + 0.5) / 4 * 0.7;
-          scrollTo({ top: scrollY + r.top + tp * total, behavior: reduced ? 'auto' : 'smooth' });
-        });
-        el.addEventListener('pointerenter', () => { hover = i; });
-        el.addEventListener('pointerleave', () => { hover = -1; });
-      });
 
+      function measureLabels() {
+        labelEls.forEach((el, i) => { bw[i] = (el.firstElementChild ? el.firstElementChild.offsetWidth : 120) + 34; });
+      }
       function resize() {
-        const w = canvas.clientWidth, h = canvas.clientHeight;
-        if (!w || !h) return;
-        renderer.setSize(w, h, false);
-        camera.aspect = w / h;
+        W = canvas.clientWidth; H = canvas.clientHeight;
+        if (!W || !H) return;
+        renderer.setSize(W, H, false);
+        camera.aspect = W / H;
         camera.updateProjectionMatrix();
+        measureLabels();
       }
       new ResizeObserver(resize).observe(canvas);
       resize();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureLabels);
 
       const entry = { visible: true, tick };
       tickers.push(entry);
-      new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }).observe(canvas);
-      p = pS = progress();
+      new IntersectionObserver((e) => {
+        entry.visible = e[0].isIntersecting;
+        document.body.classList.toggle('bg-paused', entry.visible); // free the GPU/CPU from the 2D background while 3D plays
+      }).observe(stackSec);
+
+      function readProgress() {
+        const r = stackSec.getBoundingClientRect();
+        const total = r.height - window.innerHeight;
+        return total > 0 ? clamp01(-r.top / total) : 0;
+      }
+      p = pS = readProgress();
 
       function tick(t, dt) {
-        pS += (p - pS) * (reduced ? 1 : 1 - Math.exp(-dt * 6));
-        const e = smooth(pS / 0.3);                       // explode amount
-        const idx = pS < 0.3 ? -1 : Math.min(3, Math.floor((pS - 0.3) / 0.7 * 4));
-        active = idx;
+        p = readProgress();
+        pS += (p - pS) * (reduced ? 1 : 1 - Math.exp(-dt * 7));
+
+        const e = smooth(pS / 0.12);                                   // explode amount (finished after step 0)
+        const s = Math.min(STEPS - 1, Math.floor(pS * STEPS + 1e-6));   // current detail step
+        setStep(s);
+        const activeLayer = e > 0.55 ? layerOf[s] : -1;
         const gap = lerp(1.7, 4.5, e);
 
-        // hover from the 3D scene
-        ray.setFromCamera({ x: pointer.nx, y: pointer.ny }, camera);
-        const hit = ray.intersectObjects(LAYERS.map((L) => L.slab), false)[0];
-        const h3d = hit ? LAYERS.findIndex((L) => L.slab === hit.object) : -1;
+        // hover from the 3D scene (only when the pointer is over the canvas)
+        let h3d = -1;
+        if (Math.abs(pointer.nx) <= 1 && Math.abs(pointer.ny) <= 1) {
+          ray.setFromCamera({ x: pointer.nx, y: pointer.ny }, camera);
+          const hit = ray.intersectObjects(LAYERS.map((L) => L.slab), false)[0];
+          h3d = hit ? LAYERS.findIndex((L) => L.slab === hit.object) : -1;
+        }
         const hot = hover >= 0 ? hover : h3d;
+        const kL = 1 - Math.exp(-dt * 8);
 
         LAYERS.forEach((L, i) => {
           const targetY = (1.5 - i) * gap;
-          L.y += (targetY - L.y) * (reduced ? 1 : 1 - Math.exp(-dt * 7));
+          L.y += (targetY - L.y) * (reduced ? 1 : 1 - Math.exp(-dt * 8));
           L.g.position.y = L.y;
-          const on = i === active || i === hot;
-          L.glow += ((on ? 1 : 0) - L.glow) * (1 - Math.exp(-dt * 8));
-          L.slabMat.emissiveIntensity = 0.16 + L.glow * 0.55;
-          L.slabMat.opacity = e > 0.5 ? (active >= 0 && i !== active && i !== hot ? 0.5 : 0.78) : 0.93;
-          L.g.position.x = L.glow * 0.0;
+          const on = i === activeLayer || i === hot;
+          L.glow += ((on ? 1 : 0) - L.glow) * kL;
+          L.slabMat.emissiveIntensity = 0.16 + L.glow * 0.6;
+          const dimmed = activeLayer >= 0 && i !== activeLayer && i !== hot;
+          const target = lerp(0.93, 0.8, e) - (dimmed ? 0.34 * e : 0);
+          L.slabMat.opacity += (target - L.slabMat.opacity) * kL;
         });
 
         anim.forEach((f) => f(t, dt));
@@ -369,26 +414,28 @@
           q.g.position.set(cornerXZ[q.c][0], y, cornerXZ[q.c][1]);
         });
 
-        // camera: gentle orbit tied to scroll + pointer parallax
+        // camera: ONE full 360 degree turn across the whole scroll, gently re-aimed at the active layer
         const aspect = camera.aspect;
-        const dist = (27 + e * 17) * (aspect < 0.85 ? 1.6 : 1);
-        const az = Math.PI / 4 + (pS - 0.5) * 0.5 + pointer.x * 0.07 + (reduced ? 0 : Math.sin(t * 0.2) * 0.04);
-        const el = 0.58 - e * 0.1 - pointer.y * 0.04;
-        camera.position.set(Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
-        camera.lookAt(0, 0, 0);
+        const dist = Math.max(lerp(29, 50, e), 48 / aspect);
+        const az = Math.PI / 4 + pS * Math.PI * 2 + pointer.x * 0.06;
+        const el = 0.56 - e * 0.06 + Math.sin(pS * Math.PI * 2) * 0.07 - pointer.y * 0.03;
+        const wantY = activeLayer >= 0 ? LAYERS[activeLayer].y * 0.22 : 0;
+        camY += (wantY - camY) * (reduced ? 1 : 1 - Math.exp(-dt * 3));
+        camera.position.set(Math.sin(az) * Math.cos(el) * dist, camY + Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
+        camera.lookAt(0, camY, 0);
 
-        // project labels
-        const w = canvas.clientWidth, h = canvas.clientHeight;
+        // labels: anchored at the screen-left / screen-right edge of each slab, so they never jump while the stack spins
+        const rx = Math.cos(az), rz = -Math.sin(az), R = SZ * 0.74;
         labelEls.forEach((el2, i) => {
           const side = i % 2 === 0 ? 1 : -1;
-          v3.set(side * (SZ / 2 + 0.2), LAYERS[i].y, -side * (SZ / 2 + 0.2)).project(camera);
-          const bw = (el2.firstElementChild ? el2.firstElementChild.offsetWidth : 120) + 34;
-          let sx = (v3.x * 0.5 + 0.5) * w;
-          sx = side > 0 ? Math.min(sx, w - 8 - bw) : Math.max(sx, 8 + bw); // keep labels on screen
-          el2.style.transform = `translate(${sx}px, ${(-v3.y * 0.5 + 0.5) * h}px)`;
-          el2.classList.toggle('on', i === active || i === hot);
-          el2.classList.toggle('dim', active >= 0 && i !== active && i !== hot);
+          v3.set(side * R * rx, LAYERS[i].y, side * R * rz).project(camera);
+          let sx = (v3.x * 0.5 + 0.5) * W;
+          sx = side > 0 ? Math.min(sx, W - 8 - bw[i]) : Math.max(sx, 8 + bw[i]); // keep labels on screen
+          el2.style.transform = `translate3d(${sx.toFixed(1)}px, ${((-v3.y * 0.5 + 0.5) * H).toFixed(1)}px, 0)`;
+          el2.classList.toggle('on', i === activeLayer || i === hot);
+          el2.classList.toggle('dim', activeLayer >= 0 && i !== activeLayer && i !== hot);
         });
+        railFill.style.transform = `scaleY(${pS.toFixed(4)})`;
         stackSec.classList.toggle('exploded', e > 0.6);
         renderer.render(scene, camera);
       }
@@ -658,8 +705,8 @@
       requestAnimationFrame(loop);
       const now = clock.getElapsedTime();
       const dt = Math.min(now - prev, 0.1); prev = now;
-      const t = reduced ? 3.2 : now;
-      for (const e of tickers) if (e.visible || reduced) e.tick(t, reduced ? 0.016 : dt);
+      const t = now * TS;
+      for (const e of tickers) if (e.visible) e.tick(t, dt * TS);
     })();
   }
 })();

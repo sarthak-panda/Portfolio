@@ -10,10 +10,14 @@ Minimalist dark-mode developer portfolio with an animated interactive 3D graph b
 - `public/`: `index.html`, `styles.css`, `app.js`, `profile.jpg`, and `Sarthak_Panda_CV.pdf`.
 
 ## Immersive 3D (`public/immersive.js`)
-- **Exploded stack** (`#stack`): isometric User Space / Kernel / Network / Hardware layers that open up on scroll. Each layer animates a piece of the real work (app tiles, gang-scheduler run-queue, blk-mq lanes, TCP packets, CPU cores + CUDA SMs). Hover or click a label to focus a layer.
+- **Work stack** (`#stack`): a sticky isometric stack (User Space / Kernel / Network / Hardware) that explodes open and makes one full 360 degree turn as you scroll. A panel beside it walks through education, experience and projects: one card expands per scroll step while the previous one folds away, and the matching layer lights up. The cards are plain HTML in `index.html` (`.d-item`, `data-step`, `data-layer`), so editing the content never touches the 3D code. Click a card or a layer label to jump to it.
 - **Four live cards** (`#interests`): CPU package with LGA pin field, CUDA grid launch (image -> blocks -> SMs), network topology, neural / MCP pipeline.
-- Everything is procedural (no external models or textures). Three.js r170 is vendored in `public/vendor/three/`, so CSP stays `script-src 'self'`; it loads only when the sections near the viewport, renders on a single shared loop, pauses off-screen, honours `prefers-reduced-motion`, and falls back cleanly without WebGL.
-- To swap in your own photo or GLB later, replace the relevant `build*` function in `immersive.js`.
+- Everything is procedural (no external models or textures). Three.js r170 is vendored in `public/vendor/three/`, so CSP stays `script-src 'self'`. It loads only when the sections near the viewport, uses one shared render loop, pauses off-screen (and pauses the 2D background while the stack plays), and falls back to a plain list without WebGL.
+- `prefers-reduced-motion` makes the ambient scenes calmer (0.45x speed) but never freezes them, because OS-level "animation effects off" is common on Windows and a frozen canvas looks broken.
+
+## Live telemetry (terminal)
+- `leetcode`: solved / total problems and percentage, from `GET /api/leetcode` (server-side GraphQL proxy, cached 30 min, serves the last good value if LeetCode is unreachable). Set `LEETCODE_USERNAME` to change the account.
+- `cpu`, `gpu`, `ram`, `net`: what the visitor's browser reports about their own machine. `fps`, frame time and JS heap are measured live. `cgpa` is static.
 
 ## Blog (`/blog`) and Admin (`/admin`)
 - The blog lives on its own pages: `/blog` (search + tag filter) and `/blog/<slug>` (article with table of contents). It is no longer part of the landing page.
