@@ -52,9 +52,6 @@ Open `http://localhost:10000`.
 4. **Persisting blog posts across redeploys:** set up Supabase below (free, recommended), or attach a Render Persistent Disk at `/var/data` with `DATA_DIR=/var/data`. Without either, posts created in the UI live on Render's ephemeral disk and vanish on every deploy/restart.
 5. *(Optional)* Add `GITHUB_TOKEN` in Render to raise the GitHub API rate limit from 60 to 5,000 requests/hour.
 
-Thanks For Visiting!
-
-
 ## Blog storage (durable, scalable)
 
 The blog talks to a storage backend chosen by environment variables:
@@ -75,3 +72,6 @@ The blog talks to a storage backend chosen by environment variables:
 **Speed / scale:** the post index lives in memory and is paged (`/api/blogs?limit=12&before=...&q=...&tag=...`), so cost per request does not grow with the number of posts; post bodies are fetched individually and cached. The first page of posts (or the opened post) is embedded in the HTML, responses are gzip-compressed, and hovering a card prefetches the post. On Render's free plan the service sleeps after ~15 minutes idle and the first request wakes it (30-60 s); point a free uptime pinger (for example UptimeRobot, every 5 minutes) at `/health`, or use a paid instance, to avoid that.
 
 **Restoring posts:** in the admin, **Import backup** accepts a `blogs.json` exported earlier (existing ids are skipped, so it is safe to repeat). If the blog shows no posts after enabling Supabase, check `/health`: `storage.error` shows what Supabase rejected (for example a wrong key or the SQL not having been run).
+
+
+## Thanks For Visiting!
