@@ -721,6 +721,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, await store.all(), { 'Content-Disposition': 'attachment; filename="blogs.json"' });
     }
 
+    if (urlPath === '/api/admin/import' && method === 'POST') {
+      let body;
+      try { body = JSON.parse((await readBody(req, 8 * 1024 * 1024)).toString('utf-8')); } catch { return sendJson(res, 400, { error: 'That file is not valid JSON.' }); }
+      const list = Array.isArray(body) ? body : Array.isArray(body && body.posts) ? body.posts : null;
+      if (!list) return sendJson(res, 400, { error: 'Expected the blogs.json backup (a list of posts).' });
+      const clean = [];
+      for (const raw of list) {
+        const id = String((raw && raw.id) || '');
+        const parsed = normalizePostInput(raw || {});
+        if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id) || parsed.error) continue;
+        const ts = (x) => (Number.isNaN(new Date(x).getTime()) ? new Date().toISOString() : new Date(x).toISOString());
+        clean.push({ id, ...parsed.value, createdAt: ts(raw.createdAt), updatedAt: ts(raw.updatedAt || raw.createdAt) });
+      }
+      try { const added = await store.importMany(clean); return sendJson(res, 200, { received: list.length, valid: clean.length, added }); }
+      catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
+    }
+
     if (urlPath === '/api/admin/uploads' && method === 'POST') {
       const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (!IMAGE_TYPES[type]) return sendJson(res, 415, { error: 'Use a PNG, JPEG, WebP or GIF image.' });

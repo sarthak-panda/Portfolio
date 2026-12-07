@@ -15,7 +15,7 @@ const mock = http.createServer((req, res) => {
     const body = Buffer.concat(chunks); const u = new URL(req.url, 'http://x');
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
     if (down) return send(503, { message: 'down' });
-    if (req.headers.apikey !== 'k') return send(401, {});
+    if (req.headers.apikey !== 'k' || req.headers.authorization) return send(401, {}); // key 'k' is not a JWT: must be apikey only
     if (u.pathname === '/rest/v1/posts') {
       const idEq = (u.searchParams.get('id') || '').replace(/^eq\./, '');
       if (req.method === 'POST') { for (const r of [].concat(JSON.parse(body))) if (!rows.has(r.id)) rows.set(r.id, r); return send(201); }
@@ -68,6 +68,7 @@ const mock = http.createServer((req, res) => {
   ok(files.has('abc.png'), 'image uploaded to storage bucket');
   await store.pruneImages(0);
   ok(!files.has('abc.png'), 'unreferenced image pruned');
+  ok(await store.importMany([{ ...post, id: 'p9' }, { ...post, id: 'p9' }]) === 2 && rows.has('p9'), 'importMany inserts and tolerates duplicates');
   ok(await store.remove('p1') === true && await store.remove('p1') === false, 'delete works, second delete reports missing');
 
   mock.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
