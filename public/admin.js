@@ -192,8 +192,20 @@
     }
   }
 
-  function barHtml(title, rightHtml) {
-    return `<div class="admin-bar"><div class="left"><a class="auth-logo" href="/" aria-label="Back to site" style="text-decoration:none">SP<span>.</span></a><h1>${title}</h1></div><div class="right">${rightHtml}</div></div>`;
+  function barHtml(title, rightHtml, section) {
+    const nav = section ? `<nav class="admin-nav" aria-label="Dashboard sections">
+        <a href="#"${section === 'posts' ? ' aria-current="page"' : ''}>Posts</a>
+        <a href="#comments"${section === 'comments' ? ' aria-current="page"' : ''}>Comments<span class="nav-badge" id="nav-pending" hidden></span></a>
+      </nav>` : `<h1>${title}</h1>`;
+    return `<div class="admin-bar"><div class="left"><a class="auth-logo" href="/" aria-label="Back to site" style="text-decoration:none">SP<span>.</span></a>${nav}</div><div class="right">${rightHtml}</div></div>`;
+  }
+  async function refreshPendingBadge() {
+    try {
+      const { counts } = await api('/api/admin/comments/counts');
+      const b = document.getElementById('nav-pending');
+      if (b) { b.textContent = counts.pending; b.hidden = !counts.pending; b.setAttribute('aria-label', `${counts.pending} awaiting review`); }
+      return counts;
+    } catch { return null; }
   }
 
   async function showDashboard() {
@@ -223,12 +235,13 @@
           <button class="btn-secondary" id="import">Import backup</button>
           <input type="file" id="import-file" accept="application/json,.json" hidden />
           <button class="btn-primary" id="new">+ New post</button>
-          <button class="btn-secondary" id="signout">Sign out</button>`)}
+          <button class="btn-secondary" id="signout">Sign out</button>`, 'posts')}
         <div class="panel post-table">
           ${posts.length ? rows : '<div class="empty-panel"><strong>No posts yet</strong>Write your first article with Markdown and LaTeX.</div>'}
         </div>
       </div>`;
 
+    refreshPendingBadge();
     $('#new').addEventListener('click', () => { location.hash = '#new'; });
     $('#signout').addEventListener('click', signOut);
     $('#export').addEventListener('click', async () => {
@@ -313,6 +326,8 @@
                 <input class="input" id="f-tags" placeholder="Linux, CUDA, Systems" /></div>
               <div class="field"><label for="f-status">Status</label>
                 <select class="input select" id="f-status"><option value="1">Published</option><option value="0">Draft (hidden)</option></select></div>
+              <div class="field"><label for="f-discussion">Discussion</label>
+                <select class="input select" id="f-discussion"><option value="open">Open</option><option value="closed">Closed (read-only)</option><option value="hidden">Hidden</option></select></div>
               <div class="field wide"><label for="f-summary">Summary</label>
                 <input class="input" id="f-summary" maxlength="240" placeholder="One sentence shown on the blog card (optional)" /></div>
               <div class="field wide"><label>Cover image</label>
@@ -360,6 +375,8 @@
     el.title.value = post.title || '';
     el.tags.value = (post.tags || []).join(', ');
     el.status.value = post.published === false ? '0' : '1';
+    $('#f-discussion').value = ['open', 'closed', 'hidden'].includes(post.discussion) ? post.discussion : 'open';
+    $('#f-discussion').addEventListener('change', () => markDirty());
     el.summary.value = post.summary || '';
     el.content.value = post.content || '';
     let cover = post.coverImage || '';
@@ -496,7 +513,7 @@
       const btn = $('#save');
       const label = btn.textContent;
       btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Saving…';
-      const payload = { title, content, summary: el.summary.value.trim(), tags: el.tags.value, coverImage: cover, published: el.status.value === '1' };
+      const payload = { title, content, summary: el.summary.value.trim(), tags: el.tags.value, coverImage: cover, published: el.status.value === '1', discussion: $('#f-discussion').value };
       try {
         const res = currentId
           ? await api(`/api/blogs/${encodeURIComponent(currentId)}`, { method: 'PUT', json: payload })
@@ -542,6 +559,307 @@
   }
 
   /* ==========================================================================
+     Comments moderation
+     ========================================================================== */
+  const QUEUES = [['pending', 'Pending'], ['approved', 'Approved'], ['reported', 'Reported'], ['rejected', 'Rejected'], ['deleted', 'Deleted']];
+  const REACT_EMOJI = { '+1': '\u{1F44D}', heart: '\u2764\uFE0F', rocket: '\u{1F680}', eyes: '\u{1F440}', tada: '\u{1F389}' };
+  const relTime = (iso) => {
+    const s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    if (s < 86400 * 7) return `${Math.round(s / 86400)} d ago`;
+    return fmtDate(iso);
+  };
+
+  async function showComments(queue, postFilter) {
+    document.title = 'Comments | Dashboard';
+    window.onbeforeunload = null;
+    app.innerHTML = `
+      <div class="admin-shell">
+        ${barHtml('Comments', `
+          <a class="btn-secondary" href="/blog" target="_blank" rel="noopener">View blog</a>
+          <button class="btn-secondary" id="signout">Sign out</button>`, 'comments')}
+        <div class="mod-layout">
+          <div class="mod-main">
+            <div class="mod-tabs" role="tablist" aria-label="Moderation queues" id="mod-tabs">
+              ${QUEUES.map(([k, label]) => `<a role="tab" href="#comments/${k}${postFilter ? `/${encodeURIComponent(postFilter)}` : ''}" aria-selected="${k === queue}" data-q="${k}">${label}<span class="n" data-count="${k}"></span></a>`).join('')}
+            </div>
+            <div class="mod-toolbar">
+              <label class="sr-only" for="mod-post">Filter by post</label>
+              <select class="select" id="mod-post"><option value="">All posts</option></select>
+              <span id="post-mode"></span>
+              <span class="spacer"></span>
+              <label class="mod-all"><input type="checkbox" id="mod-all" /> Select all</label>
+              <div class="mod-bulk" id="mod-bulk" hidden>
+                <span id="mod-selected"></span>
+                ${queue === 'deleted' || queue === 'rejected' ? '<button class="icon-btn" data-bulk="restore">Restore</button>' : '<button class="icon-btn" data-bulk="approve">Approve</button>'}
+                ${queue !== 'rejected' ? '<button class="icon-btn" data-bulk="reject">Reject</button>' : ''}
+                ${queue !== 'deleted' ? '<button class="icon-btn danger" data-bulk="delete">Delete</button>' : ''}
+              </div>
+            </div>
+            <div class="panel mod-list" id="mod-list" aria-live="polite"><div class="blog-loading">Loading…</div></div>
+            <div class="blog-more"><button type="button" class="btn-secondary" id="mod-more" hidden>Load more</button></div>
+          </div>
+          <aside class="panel mod-side" aria-label="Discussion settings" id="mod-side"><div class="blog-loading" style="padding:30px 0">Loading…</div></aside>
+        </div>
+      </div>`;
+    $('#signout').addEventListener('click', signOut);
+
+    const listEl = $('#mod-list');
+    const selected = new Set();
+    let items = [];
+    let next = null;
+
+    // counts + post filter + settings run in parallel with the list
+    const countsP = api(`/api/admin/comments/counts${postFilter ? `?post=${encodeURIComponent(postFilter)}` : ''}`).then((r) => {
+      for (const [k, n] of Object.entries(r.counts)) { const c = app.querySelector(`[data-count="${k}"]`); if (c) c.textContent = n ? ` ${n}` : ''; }
+    }).catch(() => {});
+    refreshPendingBadge();
+    api('/api/admin/blogs').then(({ posts }) => {
+      const sel = $('#mod-post');
+      if (!sel) return;
+      sel.innerHTML = `<option value="">All posts</option>${posts.map((p) => `<option value="${escapeHtml(p.id)}"${p.id === postFilter ? ' selected' : ''}>${escapeHtml(p.title)}</option>`).join('')}`;
+      const current = posts.find((p) => p.id === postFilter);
+      if (current) drawPostMode(current);
+    }).catch(() => {});
+    $('#mod-post').addEventListener('change', (e) => { location.hash = `#comments/${queue}${e.target.value ? `/${encodeURIComponent(e.target.value)}` : ''}`; });
+
+    function drawPostMode(p) {
+      const mode = p.discussion || 'open';
+      $('#post-mode').innerHTML = `<label class="mode-pick">Discussion <select class="select" id="mode-sel" aria-label="Discussion mode for this post">
+        <option value="open"${mode === 'open' ? ' selected' : ''}>Open</option><option value="closed"${mode === 'closed' ? ' selected' : ''}>Closed</option><option value="hidden"${mode === 'hidden' ? ' selected' : ''}>Hidden</option></select></label>`;
+      $('#mode-sel').addEventListener('change', async (e) => {
+        try { await api(`/api/admin/blogs/${encodeURIComponent(p.id)}/discussion`, { method: 'PUT', json: { mode: e.target.value } }); toast(`Discussion ${e.target.value} for this post`); }
+        catch (err) { handleFatal(err); }
+      });
+    }
+
+    async function drawSettings() {
+      const side = $('#mod-side');
+      try {
+        const r = await api('/api/admin/discussion/settings');
+        const row = (key, title, desc) => `<label class="switch-row"><span><strong>${title}</strong><small>${desc}</small></span>
+          <input type="checkbox" role="switch" data-setting="${key}"${r.settings[key] ? ' checked' : ''} /></label>`;
+        side.innerHTML = `
+          <h2>Settings</h2>
+          ${row('enabled', 'Discussions on', 'Turn off to pause new comments site-wide. Existing comments stay readable.')}
+          ${row('guestMode', 'Guest comments', 'Let readers comment without GitHub. Always moderated and rate limited.')}
+          ${row('autoApproveTrusted', 'Auto-approve trusted', 'Publish comments from members you marked as trusted without review.')}
+          <h2>Status</h2>
+          <dl class="mod-status">
+            <dt>GitHub sign-in</dt><dd class="${r.github ? 'on' : 'off'}">${r.github ? 'Configured' : 'Not configured'}</dd>
+            <dt>Turnstile</dt><dd class="${r.turnstile ? 'on' : 'off'}">${r.turnstile ? 'On for guests' : 'Off'}</dd>
+            <dt>Storage</dt><dd>${escapeHtml(r.storage)}</dd>
+          </dl>
+          <p class="help-line">All new comments wait here for review unless they come from you or a trusted member. Edits to approved comments are reviewed too; readers keep seeing the approved text meanwhile.</p>`;
+        side.addEventListener('change', async (e) => {
+          const box = e.target.closest('[data-setting]');
+          if (!box) return;
+          box.disabled = true;
+          try { await api('/api/admin/discussion/settings', { method: 'PUT', json: { [box.dataset.setting]: box.checked } }); toast('Setting saved'); }
+          catch (err) { box.checked = !box.checked; handleFatal(err); }
+          finally { box.disabled = false; }
+        });
+      } catch (err) { side.innerHTML = '<p class="help-line">Settings unavailable.</p>'; if (err instanceof AuthError) handleFatal(err); }
+    }
+    drawSettings();
+
+    function actionsFor(it) {
+      const a = [];
+      const btn = (act, label, cls = '') => `<button class="icon-btn ${cls}" data-act="${act}">${label}</button>`;
+      if (queue === 'pending') {
+        if (it.status === 'pending') a.push(btn('approve', 'Approve', 'ok'), btn('reject', 'Reject'), btn('delete', 'Delete', 'danger'));
+        else a.push(btn('approve', 'Approve edit', 'ok'), btn('reject-edit', 'Reject edit'));
+      } else if (queue === 'approved') {
+        if (!it.threadId) a.push(btn(it.pinned ? 'unpin' : 'pin', it.pinned ? 'Unpin' : 'Pin'));
+        a.push(btn('reply', 'Reply'), btn('reject', 'Hide'), btn('delete', 'Delete', 'danger'));
+      } else if (queue === 'reported') {
+        a.push(btn('dismiss-reports', 'Keep', 'ok'), btn('reject', 'Reject'), btn('delete', 'Delete', 'danger'));
+      } else if (queue === 'rejected') {
+        a.push(btn('approve', 'Approve', 'ok'), btn('delete', 'Move to deleted'), btn('purge', 'Delete forever', 'danger'));
+      } else {
+        a.push(btn('restore', 'Restore', 'ok'), btn('purge', 'Delete forever', 'danger'));
+      }
+      if (it.author.userId) {
+        a.push('<span class="sep"></span>');
+        a.push(btn(it.author.trusted ? 'untrust' : 'trust', it.author.trusted ? 'Untrust author' : 'Trust author'));
+        a.push(btn(it.author.banned ? 'unban' : 'ban', it.author.banned ? 'Unblock author' : 'Block author', it.author.banned ? '' : 'danger'));
+      }
+      return a.join('');
+    }
+
+    function itemHtml(it) {
+      const au = it.author;
+      const av = au.avatar ? `<img class="av" src="${escapeHtml(au.avatar)}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer" />`
+        : `<span class="av mono" aria-hidden="true">${escapeHtml((au.name || '?').slice(0, 1).toUpperCase())}</span>`;
+      const name = au.profileUrl ? `<a href="${escapeHtml(au.profileUrl)}" target="_blank" rel="noopener noreferrer"><strong>${escapeHtml(au.name)}</strong></a>` : `<strong>${escapeHtml(au.name)}</strong>`;
+      const chips = [
+        au.isAuthor ? '<span class="badge author">Author</span>' : '',
+        au.kind === 'guest' ? '<span class="badge guest">Guest</span>' : '',
+        au.trusted ? '<span class="badge trusted">Trusted</span>' : '',
+        au.banned ? '<span class="badge blocked">Blocked</span>' : '',
+        it.pinned ? '<span class="badge trusted">Pinned</span>' : '',
+        it.pendingHtml ? '<span class="badge pending">Edited, needs review</span>' : '',
+      ].join('');
+      const reacts = Object.entries(it.reactions || {}).filter(([, n]) => n > 0).map(([k, n]) => `${REACT_EMOJI[k] || k} ${n}`).join(' &nbsp;');
+      return `<article class="mod-item" data-id="${escapeHtml(it.id)}">
+        <input type="checkbox" class="mod-check" aria-label="Select comment by ${escapeHtml(au.name)}"${selected.has(it.id) ? ' checked' : ''} />
+        ${av}
+        <div class="mod-body">
+          <div class="mod-head">${name}${au.login && au.kind !== 'admin' ? `<span class="muted mono">@${escapeHtml(au.login)}</span>` : ''}${chips}
+            <span class="muted">&middot; <time datetime="${escapeHtml(it.createdAt)}" title="${escapeHtml(new Date(it.createdAt).toLocaleString())}">${relTime(it.createdAt)}</time></span>
+            ${au.email ? `<span class="muted mono mod-email" title="Private: only visible here">${escapeHtml(au.email)}</span>` : ''}</div>
+          <div class="mod-where">on <a href="/blog/${encodeURIComponent(it.postId)}${it.status === 'approved' ? `#comment-${escapeHtml(it.id)}` : '#discussion'}" target="_blank" rel="noopener">${escapeHtml(it.postTitle)}</a>${it.context ? ` &middot; in reply to <strong>${escapeHtml(it.context.author)}</strong>: <span class="excerpt">${escapeHtml(it.context.excerpt)}</span>` : ''}</div>
+          ${it.pendingHtml ? `<div class="mod-diff"><div><span class="lbl">Live version</span><div class="cmt-body">${it.html}</div></div><div><span class="lbl">Proposed edit</span><div class="cmt-body">${it.pendingHtml}</div></div></div>` : `<div class="cmt-body">${it.html}</div>`}
+          ${it.reports && it.reports.length ? `<ul class="mod-reports">${it.reports.map((r) => `<li><strong>${escapeHtml(r.reason)}</strong>${r.note ? `: ${escapeHtml(r.note)}` : ''} <span class="muted">${relTime(r.createdAt)}</span></li>`).join('')}</ul>` : ''}
+          <div class="mod-meta muted">${it.replyCount ? `${it.replyCount} repl${it.replyCount === 1 ? 'y' : 'ies'}` : ''}${reacts ? ` &nbsp;${reacts}` : ''}${it.editedAt ? ' &middot; edited' : ''}${it.deletedBy ? ` &middot; deleted by ${escapeHtml(it.deletedBy)}` : ''}</div>
+          <div class="mod-actions">${actionsFor(it)}</div>
+          <div class="mod-reply" hidden></div>
+        </div>
+      </article>`;
+    }
+
+    function draw() {
+      listEl.innerHTML = items.length ? items.map(itemHtml).join('') : `<div class="empty-panel"><strong>${queue === 'pending' ? 'All caught up' : 'Nothing here'}</strong>${queue === 'pending' ? 'New comments and edits that need review will appear here.' : 'No comments in this queue.'}</div>`;
+      $('#mod-more').hidden = !next;
+      syncBulk();
+    }
+    function syncBulk() {
+      const n = selected.size;
+      $('#mod-bulk').hidden = !n;
+      $('#mod-selected').textContent = `${n} selected`;
+      $('#mod-all').checked = n > 0 && n === items.length;
+    }
+    async function loadPage(append) {
+      try {
+        const q = new URLSearchParams({ queue });
+        if (postFilter) q.set('post', postFilter);
+        if (append && next) q.set('cursor', next);
+        const r = await api(`/api/admin/comments?${q}`);
+        items = append ? items.concat(r.items) : r.items;
+        next = r.next;
+        draw();
+      } catch (err) {
+        if (err instanceof AuthError) return handleFatal(err);
+        listEl.innerHTML = `<div class="empty-panel"><strong>Could not load comments</strong>${escapeHtml(err.message)}</div>`;
+      }
+    }
+    $('#mod-more').addEventListener('click', () => loadPage(true));
+    listEl.addEventListener('error', (e) => {
+      if (!(e.target instanceof HTMLImageElement) || !e.target.classList.contains('av')) return;
+      const span = document.createElement('span');
+      span.className = 'av mono';
+      span.setAttribute('aria-hidden', 'true');
+      span.textContent = (e.target.closest('.mod-item').querySelector('.mod-head strong') || {}).textContent?.slice(0, 1).toUpperCase() || '?';
+      e.target.replaceWith(span);
+    }, true);
+
+    async function refreshCounts() {
+      try {
+        const r = await api(`/api/admin/comments/counts${postFilter ? `?post=${encodeURIComponent(postFilter)}` : ''}`);
+        for (const [k, n] of Object.entries(r.counts)) { const c = app.querySelector(`[data-count="${k}"]`); if (c) c.textContent = n ? ` ${n}` : ''; }
+        refreshPendingBadge();
+      } catch { /* ignore */ }
+    }
+
+    async function act(it, action, row) {
+      try {
+        if (action === 'purge') {
+          const extra = it.replyCount && !it.threadId ? ` Its ${it.replyCount} repl${it.replyCount === 1 ? 'y is' : 'ies are'} removed too.` : '';
+          if (!(await confirmDialog('Delete forever?', `This comment is removed from the database and cannot be restored.${extra}`, 'Delete forever'))) return;
+          await api(`/api/admin/comments/${encodeURIComponent(it.id)}`, { method: 'DELETE' });
+        } else if (['trust', 'untrust', 'ban', 'unban'].includes(action)) {
+          if (action === 'ban' && !(await confirmDialog(`Block ${it.author.name}?`, 'They will no longer be able to comment or react. Their existing comments are unchanged.', 'Block'))) return;
+          const patch = action === 'trust' || action === 'untrust' ? { trusted: action === 'trust' } : { banned: action === 'ban' };
+          await api(`/api/admin/members/${encodeURIComponent(it.author.userId)}`, { method: 'PATCH', json: patch });
+          for (const x of items) if (x.author.userId === it.author.userId) Object.assign(x.author, patch);
+          draw();
+          toast(action === 'trust' ? 'Author trusted' : action === 'untrust' ? 'Trust removed' : action === 'ban' ? 'Author blocked' : 'Author unblocked');
+          return;
+        } else if (action === 'reply') {
+          openReply(it, row);
+          return;
+        } else {
+          if (action === 'delete' && !(await confirmDialog('Delete this comment?', 'Readers will see a "removed" placeholder if it has replies. You can restore it from Deleted.', 'Delete'))) return;
+          await api(`/api/admin/comments/${encodeURIComponent(it.id)}/moderate`, { method: 'POST', json: { action } });
+        }
+        const stays = (action === 'pin' || action === 'unpin') && queue === 'approved';
+        if (stays) { it.pinned = action === 'pin'; draw(); }
+        else { items = items.filter((x) => x !== it); selected.delete(it.id); draw(); }
+        toast({ approve: 'Approved', reject: 'Rejected', 'reject-edit': 'Edit rejected', delete: 'Deleted', restore: 'Restored', pin: 'Pinned', unpin: 'Unpinned', 'dismiss-reports': 'Reports dismissed', purge: 'Deleted forever' }[action] || 'Saved');
+        refreshCounts();
+      } catch (err) { handleFatal(err); }
+    }
+
+    function openReply(it, row) {
+      const box = row.querySelector('.mod-reply');
+      if (!box.hidden) { box.querySelector('textarea').focus(); return; }
+      box.hidden = false;
+      box.innerHTML = `<textarea class="textarea" rows="4" placeholder="Reply as the author (published immediately). Markdown supported." aria-label="Reply as the author"></textarea>
+        <div class="row"><button class="btn-secondary btn-sm" data-r="cancel">Cancel</button><button class="btn-primary btn-sm" data-r="send">Publish reply</button></div>`;
+      const ta = box.querySelector('textarea');
+      ta.focus();
+      const send = async () => {
+        const content = ta.value.trim();
+        if (!content) return ta.focus();
+        const b = box.querySelector('[data-r="send"]');
+        b.disabled = true; b.innerHTML = '<span class="spinner"></span>Publishing…';
+        try {
+          await api(`/api/blogs/${encodeURIComponent(it.postId)}/comments`, { method: 'POST', json: { content, replyTo: it.id, asAuthor: true, clientToken: `admin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` } });
+          box.hidden = true; box.innerHTML = '';
+          toast('Reply published');
+          refreshCounts();
+        } catch (err) { b.disabled = false; b.textContent = 'Publish reply'; handleFatal(err); }
+      };
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-r]');
+        if (!b) return;
+        if (b.dataset.r === 'cancel') { box.hidden = true; box.innerHTML = ''; } else send();
+      });
+      ta.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } });
+    }
+
+    listEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const row = b.closest('.mod-item');
+      const it = items.find((x) => x.id === row.dataset.id);
+      if (it) act(it, b.dataset.act, row);
+    });
+    listEl.addEventListener('change', (e) => {
+      if (!e.target.classList.contains('mod-check')) return;
+      const id = e.target.closest('.mod-item').dataset.id;
+      if (e.target.checked) selected.add(id); else selected.delete(id);
+      syncBulk();
+    });
+    $('#mod-all').addEventListener('change', (e) => {
+      selected.clear();
+      if (e.target.checked) items.forEach((x) => selected.add(x.id));
+      listEl.querySelectorAll('.mod-check').forEach((c) => { c.checked = e.target.checked; });
+      syncBulk();
+    });
+    $('#mod-bulk').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-bulk]');
+      if (!b || !selected.size) return;
+      const action = b.dataset.bulk;
+      if (action === 'delete' && !(await confirmDialog(`Delete ${selected.size} comments?`, 'They can be restored from Deleted.', 'Delete'))) return;
+      try {
+        const r = await api('/api/admin/comments/bulk', { method: 'POST', json: { ids: [...selected], action } });
+        const okIds = new Set(r.results.filter((x) => x.ok).map((x) => x.id));
+        items = items.filter((x) => !okIds.has(x.id));
+        selected.clear();
+        draw();
+        const failed = r.results.length - okIds.size;
+        toast(failed ? `${okIds.size} updated, ${failed} could not be changed` : `${okIds.size} updated`, failed > 0);
+        refreshCounts();
+      } catch (err) { handleFatal(err); }
+    });
+
+    await Promise.all([loadPage(false), countsP]);
+  }
+
+  /* ==========================================================================
      Boot / routing
      ========================================================================== */
   function handleFatal(err) {
@@ -560,6 +878,8 @@
   function route() {
     const h = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (h === 'new') return showEditor(null);
+    const cm = h.match(/^comments(?:\/(pending|approved|reported|rejected|deleted))?(?:\/([A-Za-z0-9_-]+))?$/);
+    if (cm) return showComments(cm[1] || 'pending', cm[2] || '');
     const m = h.match(/^edit\/([A-Za-z0-9_-]+)$/);
     if (m) return showEditor(m[1]);
     return showDashboard();
