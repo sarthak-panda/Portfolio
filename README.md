@@ -53,3 +53,5 @@ Open `http://localhost:10000`.
    - **Paid / Disk plan:** Attach a Render Persistent Disk mounted at `/var/data` and set `DATA_DIR=/var/data`.
    - **Free plan:** After writing or editing posts in the UI, use **Export backup** and commit the downloaded `blogs.json` into `data/blogs.json`; commit uploaded images into `data/uploads/` too. Without a disk, anything created in the UI is lost on restart.
 5. *(Optional)* Add `GITHUB_TOKEN` in Render to raise the GitHub API rate limit from 60 to 5,000 requests/hour.
+
+Thanks For Visiting!
