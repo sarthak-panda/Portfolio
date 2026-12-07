@@ -22,11 +22,11 @@
 
   class AuthError extends Error {}
 
-  async function api(url, { method = 'GET', json, body, headers = {} } = {}) {
+  async function api(url, { method = 'GET', json, body, headers = {}, signal } = {}) {
     const h = { Accept: 'application/json', 'X-Requested-With': 'sp-admin', ...headers };
     let payload = body;
     if (json !== undefined) { h['Content-Type'] = 'application/json'; payload = JSON.stringify(json); }
-    const res = await fetch(url, { method, headers: h, body: payload, credentials: 'same-origin' });
+    const res = await fetch(url, { method, headers: h, body: payload, credentials: 'same-origin', signal });
     let data = null;
     try { data = await res.json(); } catch { /* non-json */ }
     if (res.status === 401 && !url.startsWith('/api/auth/')) throw new AuthError('Your session has expired. Please sign in again.');
@@ -157,6 +157,41 @@
     boot();
   }
 
+  /**
+   * Runs a long operation behind a blocking overlay with a spinner and a Cancel button.
+   * Leaving or refreshing the page while it runs asks for confirmation, and if the person
+   * goes ahead the request is aborted rather than left half-finished.
+   */
+  async function withBusy(message, work) {
+    const ctrl = new AbortController();
+    const overlay = document.createElement('div');
+    overlay.className = 'busy-overlay';
+    overlay.setAttribute('role', 'alertdialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-live', 'assertive');
+    overlay.innerHTML = `<div class="busy-box"><span class="spinner big"></span><p></p><small>Please keep this tab open.</small><button type="button" class="btn-secondary">Cancel</button></div>`;
+    overlay.querySelector('p').textContent = message;
+    const cancel = overlay.querySelector('button');
+    const onCancel = () => ctrl.abort();
+    cancel.addEventListener('click', onCancel);
+    const guard = (e) => { e.preventDefault(); e.returnValue = ''; };
+    const onHide = () => ctrl.abort();
+    const toggles = [...document.querySelectorAll('.admin-bar button, .admin-bar a, .post-table button')];
+    toggles.forEach((el) => { el.setAttribute('aria-disabled', 'true'); el.style.pointerEvents = 'none'; });
+    document.body.appendChild(overlay);
+    cancel.focus();
+    window.addEventListener('beforeunload', guard);
+    window.addEventListener('pagehide', onHide);
+    try {
+      return await work(ctrl.signal);
+    } finally {
+      window.removeEventListener('beforeunload', guard);
+      window.removeEventListener('pagehide', onHide);
+      overlay.remove();
+      toggles.forEach((el) => { el.removeAttribute('aria-disabled'); el.style.pointerEvents = ''; });
+    }
+  }
+
   function barHtml(title, rightHtml) {
     return `<div class="admin-bar"><div class="left"><a class="auth-logo" href="/" aria-label="Back to site" style="text-decoration:none">SP<span>.</span></a><h1>${title}</h1></div><div class="right">${rightHtml}</div></div>`;
   }
@@ -198,26 +233,38 @@
     $('#signout').addEventListener('click', signOut);
     $('#export').addEventListener('click', async () => {
       try {
-        const res = await fetch('/api/admin/export', { credentials: 'same-origin' });
-        if (!res.ok) throw new Error();
-        const blob = await res.blob();
+        const blob = await withBusy('Preparing your backup (posts and images)…', async (signal) => {
+          const res = await fetch('/api/admin/export', { credentials: 'same-origin', signal });
+          if (res.status === 401) throw new AuthError('Your session has expired. Please sign in again.');
+          if (!res.ok) throw new Error('Export failed');
+          return res.blob();
+        });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'blog-backup.json';
         a.click();
         URL.revokeObjectURL(a.href);
-      } catch { toast('Export failed', true); }
+        toast('Backup downloaded');
+      } catch (err) {
+        if (err.name === 'AbortError') toast('Export cancelled');
+        else if (err instanceof AuthError) { toast(err.message, true); boot(); }
+        else toast('Export failed', true);
+      }
     });
     $('#import').addEventListener('click', () => $('#import-file').click());
     $('#import-file').addEventListener('change', async (e) => {
       const file = e.target.files[0];
+      e.target.value = '';
       if (!file) return;
       try {
-        const r = await api('/api/admin/import', { method: 'POST', body: await file.text(), headers: { 'Content-Type': 'application/json' } });
+        const r = await withBusy(`Importing ${file.name}…`, async (signal) => api('/api/admin/import', { method: 'POST', body: await file.text(), headers: { 'Content-Type': 'application/json' }, signal }));
         toast(`Imported ${r.added} new post${r.added === 1 ? '' : 's'}, ${r.imagesRestored || 0} image${r.imagesRestored === 1 ? '' : 's'} (${r.valid - r.added} posts already existed)`);
         showDashboard();
-      } catch (err) { toast(err.message || 'Import failed', true); }
-      e.target.value = '';
+      } catch (err) {
+        if (err.name === 'AbortError') toast('Import cancelled. Posts already received may have been imported; running it again is safe.');
+        else if (err instanceof AuthError) { toast(err.message, true); boot(); }
+        else toast(err.message || 'Import failed', true);
+      }
     });
     $('.post-table').addEventListener('click', onRowClick);
     function onRowClick(e) {
