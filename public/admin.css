@@ -19,7 +19,7 @@
 }
 .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
 .auth-logo {
-  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+  width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; line-height: 1; flex: 0 0 auto;
   font-weight: 800; letter-spacing: -0.04em; color: var(--text-strong);
   background: linear-gradient(135deg, var(--crimson-soft), var(--cyan-soft)); border: 1px solid var(--border);
 }
@@ -146,3 +146,10 @@ dialog.confirm button { cursor: pointer; }
   .admin-bar .right { padding-right: 0; }
   .auth-card { padding: 28px 22px 22px; }
 }
+
+/* ---------------- Blocking busy overlay (export / import) ---------------- */
+.busy-overlay { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px; background: rgba(6, 8, 14, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.busy-box { display: grid; justify-items: center; gap: 10px; text-align: center; min-width: min(340px, 100%); padding: 26px 28px; border-radius: 18px; background: var(--surface-strong); border: 1px solid var(--border-hover); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45); }
+.busy-box p { margin: 6px 0 0; font-weight: 700; color: var(--text-strong); overflow-wrap: anywhere; }
+.busy-box small { color: var(--text-muted); margin-bottom: 8px; }
+.spinner.big { width: 30px; height: 30px; border-width: 3px; margin: 0; }
