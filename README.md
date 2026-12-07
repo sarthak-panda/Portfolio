@@ -75,3 +75,6 @@ The blog talks to a storage backend chosen by environment variables:
 
 
 ## Thanks For Visiting!
+
+<img width="1200" height="676" alt="HFeCUuaXsAAKRiD" src="https://github.com/user-attachments/assets/570965f0-1532-4d0b-9183-8a503e577512" />
+
