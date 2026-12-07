@@ -370,6 +370,43 @@ async function getLeetCodeData() {
   }
 }
 
+/* Contribution history: every year the account has data for (so the UI can switch years), falling back to the last 12 months. */
+async function fetchContributions() {
+  const headers = { 'User-Agent': 'sarthak-panda-portfolio' };
+  const base = `https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}`;
+  try {
+    const all = await fetchJson(`${base}?y=all`, headers);
+    if (all && Array.isArray(all.contributions) && all.contributions.length > 300) return all;
+  } catch { /* fall through to the last-year request */ }
+  return fetchJson(`${base}?y=last`, headers);
+}
+
+function describeEvent(ev) {
+  const p = ev.payload || {};
+  const short = (t) => String(t || '').split('\n')[0].trim();
+  switch (ev.type) {
+    case 'PushEvent': {
+      const msg = Array.isArray(p.commits) && p.commits.length ? short(p.commits[p.commits.length - 1].message) : '';
+      const n = Number(p.size) || (Array.isArray(p.commits) ? p.commits.length : 0);
+      return msg ? `${msg}${n > 1 ? ` (+${n - 1} more)` : ''}` : `Pushed ${n || ''} commit${n === 1 ? '' : 's'}`.replace('  ', ' ').trim();
+    }
+    case 'CreateEvent': return p.ref_type === 'repository' ? 'Created repository' : `Created ${p.ref_type || 'branch'}${p.ref ? ` ${p.ref}` : ''}`;
+    case 'DeleteEvent': return `Deleted ${p.ref_type || 'branch'}${p.ref ? ` ${p.ref}` : ''}`;
+    case 'PullRequestEvent': {
+      const pr = p.pull_request || {};
+      const verb = p.action === 'closed' && pr.merged ? 'Merged' : (p.action ? p.action[0].toUpperCase() + p.action.slice(1) : 'Updated');
+      return `${verb} PR #${pr.number || p.number || ''}${pr.title ? `: ${short(pr.title)}` : ''}`.replace('# ', ' ').trim();
+    }
+    case 'PullRequestReviewEvent': return 'Reviewed a pull request';
+    case 'IssuesEvent': return `${p.action ? p.action[0].toUpperCase() + p.action.slice(1) : 'Updated'} issue${p.issue && p.issue.title ? `: ${short(p.issue.title)}` : ''}`;
+    case 'IssueCommentEvent': return 'Commented on an issue';
+    case 'WatchEvent': return 'Starred this repository';
+    case 'ForkEvent': return 'Forked this repository';
+    case 'ReleaseEvent': return `Released ${p.release && p.release.tag_name ? p.release.tag_name : 'a new version'}`;
+    default: return ev.type.replace(/Event$/, '');
+  }
+}
+
 async function getGitHubData() {
   const now = Date.now();
   if (githubCache.data && now - githubCache.fetchedAt < CACHE_TTL_MS) {
@@ -388,9 +425,7 @@ async function getGitHubData() {
     fetchJson(`https://api.github.com/users/${GITHUB_USER}`, ghHeaders),
     fetchJson(`https://api.github.com/users/${GITHUB_USER}/repos?sort=updated&per_page=8`, ghHeaders),
     fetchJson(`https://api.github.com/users/${GITHUB_USER}/events/public?per_page=15`, ghHeaders),
-    fetchJson(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}?y=last`, {
-      'User-Agent': 'sarthak-panda-portfolio',
-    }),
+    fetchContributions(),
   ]);
 
   const profile = profileRes.status === 'fulfilled'
@@ -420,34 +455,25 @@ async function getGitHubData() {
     ? eventsRes.value.slice(0, 8).map((ev) => {
         const repoName = (ev.repo && ev.repo.name) ? ev.repo.name.replace(`${GITHUB_USER}/`, '') : 'repository';
         const repoUrl = ev.repo ? `https://github.com/${ev.repo.name}` : `https://github.com/${GITHUB_USER}`;
-        let summary = ev.type.replace(/Event$/, '');
-        if (ev.type === 'PushEvent' && ev.payload && Array.isArray(ev.payload.commits) && ev.payload.commits.length > 0) {
-          summary = ev.payload.commits[0].message.split('\n')[0];
-        } else if (ev.type === 'CreateEvent') {
-          summary = `Created ${ev.payload?.ref_type || 'branch'} ${ev.payload?.ref || ''}`.trim();
-        } else if (ev.type === 'PullRequestEvent') {
-          summary = `${ev.payload?.action || 'Updated'} PR: ${ev.payload?.pull_request?.title || ''}`.trim();
-        } else if (ev.type === 'IssuesEvent') {
-          summary = `${ev.payload?.action || 'Updated'} issue: ${ev.payload?.issue?.title || ''}`.trim();
-        } else if (ev.type === 'WatchEvent') {
-          summary = `Starred ${ev.repo?.name || ''}`.trim();
-        }
+        const summary = describeEvent(ev);
         return {
           type: ev.type,
           repo: repoName,
           url: repoUrl,
-          summary: summary.slice(0, 72),
+          summary: summary.slice(0, 80),
           createdAt: ev.created_at,
         };
       })
     : [];
 
-  const contributions = contribRes.status === 'fulfilled' && contribRes.value && Array.isArray(contribRes.value.contributions)
-    ? {
-        total: contribRes.value.total?.lastYear ?? contribRes.value.contributions.reduce((acc, d) => acc + (d.count || 0), 0),
-        days: contribRes.value.contributions,
-      }
-    : null;
+  let contributions = null;
+  if (contribRes.status === 'fulfilled' && contribRes.value && Array.isArray(contribRes.value.contributions)) {
+    const days = contribRes.value.contributions
+      .filter((d) => d && typeof d.date === 'string')
+      .map((d) => ({ date: d.date, count: Number(d.count) || 0 }));
+    const cutoff = new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10);
+    contributions = { total: days.reduce((acc, d) => acc + (d.date > cutoff ? d.count : 0), 0), days };
+  }
 
   const payload = {
     username: GITHUB_USER,
