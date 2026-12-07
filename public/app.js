@@ -196,8 +196,7 @@ function selectPeriod(key, animate) {
 function layoutHeatmap() {
   const wrap = document.getElementById('heatmap-wrapper');
   if (!wrap) return;
-  const avail = wrap.clientWidth - 30 - 6; // day-label column + gap
-  const cell = Math.max(11, Math.min(18, Math.floor((avail - (hm.weeks - 1) * HM_GAP) / hm.weeks)));
+  const cell = 14; // fixed size: the grid scrolls, labels stay pinned
   wrap.style.setProperty('--cell', `${cell}px`);
   placeMonthLabels(cell);
 }
