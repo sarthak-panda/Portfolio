@@ -10,7 +10,8 @@
 (function () {
   const stackSec = document.getElementById('stack');
   const interests = document.getElementById('interests');
-  if (!stackSec && !interests) return;
+  const connect = document.getElementById('connect-globe');
+  if (!stackSec && !interests && !connect) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hasWebGL = (() => {
@@ -32,7 +33,7 @@
       import('/vendor/three/three.module.min.js').then(boot).catch(() => document.documentElement.classList.add('no3d'));
     }
   }, { rootMargin: '900px 0px' });
-  [stackSec, interests].forEach((el) => el && gate.observe(el));
+  [stackSec, interests, connect].forEach((el) => el && gate.observe(el));
 
   /* ------------------------------------------------------------------ */
   function boot(THREE) {
@@ -715,6 +716,283 @@
         },
       };
     }
+
+    /* =====================================================================
+       3. CONTACT GLOBE: a sphere of tiles; the contacts are the big icon tiles.
+          The one facing you "pops". Drag to spin, click a tile to focus it,
+          hover a contact in the list to bring it round. Auto-cycles when idle.
+       ===================================================================== */
+    function initGlobe() {
+      const host = document.getElementById('connect-globe');
+      if (!host) return;
+      const canvas = host.querySelector('canvas');
+      const links = Array.from(document.querySelectorAll('#contact-list .contact'));
+      const focusEl = document.getElementById('connect-focus');
+      const nameEl = document.getElementById('cf-name');
+      const handleEl = document.getElementById('cf-handle');
+      const N = links.length;
+      if (!canvas || !N) return;
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+      scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+      const key = new THREE.DirectionalLight(0xffffff, 2.4);
+      key.position.set(4, 6, 9);
+      scene.add(key);
+      const rim = new THREE.PointLight(0x38e2d8, 60, 30);
+      rim.position.set(-7, -3, 4);
+      scene.add(rim);
+
+      const R = 2.6;
+      const sway = new THREE.Group();
+      const globe = new THREE.Group();
+      sway.add(globe);
+      scene.add(sway);
+
+      const core = new THREE.Mesh(new THREE.SphereGeometry(R * 0.97, 48, 32), std(0x151c2c, { roughness: 0.65, metalness: 0.25 }));
+      globe.add(core);
+
+      const roundedShape = (w, r) => {
+        const s = new THREE.Shape(), x = -w / 2, y = -w / 2;
+        s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+        s.lineTo(x + w, y + w - r); s.quadraticCurveTo(x + w, y + w, x + w - r, y + w);
+        s.lineTo(x + r, y + w); s.quadraticCurveTo(x, y + w, x, y + w - r);
+        s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+        return s;
+      };
+      const slab = (w, depth) => {
+        const g = new THREE.ExtrudeGeometry(roundedShape(w, w * 0.2), { depth, bevelEnabled: false, curveSegments: 6 });
+        g.translate(0, 0, -depth);
+        return g;
+      };
+      const lift = (hex) => {
+        const c = new THREE.Color(hex), hsl = {};
+        c.getHSL(hsl);
+        if (hsl.l < 0.24) c.setHSL(hsl.h, hsl.s * 0.5, 0.3);   // near-black brands (GitHub, X) stay readable on a dark sphere
+        return c;
+      };
+      // tile frame on the sphere: z = outward normal, y = towards the north pole, so every tile sits upright
+      const frame = (n) => {
+        const up = Math.abs(n.y) > 0.98 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+        const x = new THREE.Vector3().crossVectors(up, n).normalize();
+        const y = new THREE.Vector3().crossVectors(n, x);
+        return new THREE.Matrix4().makeBasis(x, y, n);
+      };
+
+      /* --- the seven contact tiles --- */
+      const S = 0.92, GOLD = Math.PI * (3 - Math.sqrt(5));
+      const slabGeo = slab(S, 0.16);
+      const faceGeo = new THREE.PlaneGeometry(S, S);
+      const icons = links.map((el, i) => {
+        const y = 1 - 2 * (i + 0.5) / N, rr = Math.sqrt(1 - y * y), phi = i * GOLD + 0.6;
+        const n = new THREE.Vector3(Math.cos(phi) * rr, y, Math.sin(phi) * rr);
+        const brand = lift(el.dataset.color || '#4f46e5');
+
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 256;
+        const x = cv.getContext('2d');
+        const g = x.createLinearGradient(0, 0, 256, 256);
+        g.addColorStop(0, '#' + brand.clone().offsetHSL(0, 0, 0.07).getHexString());
+        g.addColorStop(1, '#' + brand.clone().offsetHSL(0, 0, -0.06).getHexString());
+        x.fillStyle = g;
+        x.beginPath(); x.roundRect(0, 0, 256, 256, 51); x.fill();
+        const d = el.querySelector('path') && el.querySelector('path').getAttribute('d');
+        if (d) {
+          x.save();
+          x.translate(128, 128); x.scale(256 * 0.5 / 24, 256 * 0.5 / 24); x.translate(-12, -12);
+          x.fillStyle = '#fff'; x.fill(new Path2D(d));
+          x.restore();
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+
+        const tile = new THREE.Group();
+        const body = new THREE.Mesh(slabGeo, std(brand, { roughness: 0.4, metalness: 0.2 }));
+        const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+        face.position.z = 0.002;
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: brand, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+        halo.scale.setScalar(3.1); halo.position.z = -0.1;
+        tile.add(body, face, halo);
+
+        const m = frame(n);
+        tile.quaternion.setFromRotationMatrix(m);
+        tile.position.copy(n).multiplyScalar(R + 0.02);
+        globe.add(tile);
+        const qTarget = new THREE.Quaternion().setFromRotationMatrix(m).invert();   // brings this tile to the front, upright
+        return { el, n, tile, face, halo, pop: 0, qTarget };
+      });
+
+      /* --- decorative tiles (fill the sphere, skip the ones under an icon) --- */
+      const DN = 190, dm = 0.5;
+      const decoGeo = slab(dm, 0.09);
+      const deco = new THREE.InstancedMesh(decoGeo, std(0xffffff, { roughness: 0.5, metalness: 0.15 }), DN);
+      const palette = icons.map((ic) => lift(ic.el.dataset.color || '#4f46e5').multiplyScalar(0.34));
+      palette.push(new THREE.Color(0x1d2638), new THREE.Color(0x232d44), new THREE.Color(0x182033));
+      const mtx = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpV = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+      const cosCut = Math.cos(0.34);
+      let used = 0;
+      for (let i = 0; i < DN; i++) {
+        const y = 1 - 2 * (i + 0.5) / DN, rr = Math.sqrt(1 - y * y), phi = i * GOLD;
+        const n = new THREE.Vector3(Math.cos(phi) * rr, y, Math.sin(phi) * rr);
+        if (icons.some((ic) => ic.n.dot(n) > cosCut)) continue;
+        tmpQ.setFromRotationMatrix(frame(n));
+        mtx.compose(tmpV.copy(n).multiplyScalar(R), tmpQ, one);
+        deco.setMatrixAt(used, mtx);
+        deco.setColorAt(used, palette[Math.floor(rand() * palette.length)]);
+        used++;
+      }
+      deco.count = used;
+      deco.instanceMatrix.needsUpdate = true;
+      if (deco.instanceColor) deco.instanceColor.needsUpdate = true;
+      globe.add(deco);
+
+      /* --- state --- */
+      const front = new THREE.Vector3(0, 0, 1);
+      const ray = new THREE.Raycaster();
+      const ndc = new THREE.Vector2();
+      let focus = 0, hoverIdx = -1, autoT = 0, pauseUntil = 0, now = 0;
+      let dragging = false, moved = 0, lx = 0, ly = 0, vx = 0, vy = 0, snapAt = 0;
+      const target = new THREE.Quaternion().copy(icons[0].qTarget);
+      globe.quaternion.copy(target);
+
+      const setFocus = (i, byUser) => {
+        if (byUser) pauseUntil = now + 5;
+        target.copy(icons[i].qTarget);
+        if (i === focus) return;
+        focus = i;
+        const el = links[i];
+        links.forEach((l, k) => l.classList.toggle('on', k === i));
+        if (nameEl) nameEl.textContent = el.dataset.name || '';
+        if (handleEl) handleEl.textContent = el.dataset.handle || '';
+        if (focusEl) {
+          focusEl.href = el.href;
+          if (el.target) { focusEl.target = el.target; focusEl.rel = el.rel; } else { focusEl.removeAttribute('target'); focusEl.removeAttribute('rel'); }
+          focusEl.setAttribute('aria-label', `Open ${el.dataset.name}: ${el.dataset.handle}`);
+          focusEl.classList.remove('swap'); void focusEl.offsetWidth; focusEl.classList.add('swap');
+        }
+      };
+      links.forEach((el, i) => {
+        el.addEventListener('pointerenter', () => setFocus(i, true));
+        el.addEventListener('focus', () => setFocus(i, true));
+      });
+      links[0].classList.add('on');
+      setFocus(0, false);
+
+      const nearestToFront = () => {
+        let best = 0, bd = -2;
+        icons.forEach((ic, i) => {
+          tmpV.copy(ic.n).applyQuaternion(globe.quaternion);
+          if (tmpV.z > bd) { bd = tmpV.z; best = i; }
+        });
+        return best;
+      };
+      const pick = (e) => {
+        const r = canvas.getBoundingClientRect();
+        ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+        ray.setFromCamera(ndc, camera);
+        const hit = ray.intersectObjects([core, ...icons.map((ic) => ic.face)], false)[0];
+        return hit ? icons.findIndex((ic) => ic.face === hit.object) : -1;
+      };
+
+      host.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('a')) return;
+        dragging = true; moved = 0; lx = e.clientX; ly = e.clientY; vx = vy = 0;
+        host.classList.add('dragging');
+        try { host.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      });
+      host.addEventListener('pointermove', (e) => {
+        if (dragging) {
+          const dx = e.clientX - lx, dy = e.clientY - ly;
+          lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+          vx = dx * 0.0085; vy = dy * 0.0085;
+          tmpQ.setFromEuler(new THREE.Euler(vy, vx, 0));
+          globe.quaternion.premultiply(tmpQ).normalize();
+          pauseUntil = now + 6;
+        } else if (e.pointerType === 'mouse') {
+          const h = pick(e);
+          hoverIdx = h;
+          host.classList.toggle('hovering', h >= 0);
+        }
+      });
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false; host.classList.remove('dragging');
+        if (moved < 6) {                                   // a click / tap, not a drag
+          const h = pick(e);
+          if (h >= 0) { if (h === focus) links[h].click(); else setFocus(h, true); }
+        } else {
+          snapAt = now + 0.7;                              // let it coast a moment, then settle on the nearest contact
+        }
+      };
+      host.addEventListener('pointerup', endDrag);
+      host.addEventListener('pointercancel', () => { dragging = false; host.classList.remove('dragging'); snapAt = now + 0.4; });
+      host.addEventListener('pointerleave', () => { hoverIdx = -1; host.classList.remove('hovering'); });
+
+      const fit = () => {
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (!w || !h) return;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        const d = 12.8 / Math.min(1, camera.aspect * 1.05);
+        camera.position.set(0, 0, d);
+        sway.position.y = 0.45;
+      };
+      new ResizeObserver(fit).observe(canvas);
+      fit();
+
+      const themeApply = () => core.material.color.setHex(isLight() ? 0x2a3550 : 0x151c2c);
+      themeApply();
+      new MutationObserver(themeApply).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+      const entry = {
+        visible: false,
+        tick(t, dt) {
+          now += dt;
+          const kRot = 1 - Math.exp(-dt * (reduced ? 2.2 : 3.4));
+
+          if (!dragging && now > pauseUntil) {              // idle: walk through the contacts
+            autoT += dt;
+            if (autoT > 3.6) { autoT = 0; setFocus((focus + 1) % N, false); }
+          } else if (dragging) {
+            autoT = 0;
+          }
+
+          if (!dragging) {
+            if (snapAt && now < snapAt) {                   // inertia
+              tmpQ.setFromEuler(new THREE.Euler(vy, vx, 0));
+              globe.quaternion.premultiply(tmpQ).normalize();
+              vx *= 0.93; vy *= 0.93;
+            } else {
+              if (snapAt) { snapAt = 0; setFocus(nearestToFront(), true); }
+              globe.quaternion.slerp(target, kRot);
+            }
+          } else {
+            const nf = nearestToFront();                    // while dragging, highlight whatever is nearest the front
+            if (nf !== focus) setFocus(nf, true);
+          }
+
+          sway.rotation.set(Math.sin(t * 0.55) * 0.035, Math.sin(t * 0.37) * 0.05, 0);
+          const kPop = 1 - Math.exp(-dt * 7);
+          icons.forEach((ic, i) => {
+            const goal = i === focus ? 1 : (i === hoverIdx ? 0.4 : 0);
+            ic.pop += (goal - ic.pop) * kPop;
+            ic.tile.position.copy(ic.n).multiplyScalar(R + 0.02 + ic.pop * 0.42);
+            ic.tile.scale.setScalar(1 + ic.pop * 0.34);
+            ic.face.material.color.setScalar(0.58 + 0.42 * Math.min(1, ic.pop * 1.3));
+            ic.halo.material.opacity = ic.pop * 0.65;
+          });
+          renderer.render(scene, camera);
+          if (!host.classList.contains('live')) host.classList.add('live');
+        },
+      };
+      tickers.push(entry);
+      new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }, { rootMargin: '120px' }).observe(host);
+    }
+
+    initGlobe();
 
     /* ---------- single shared render loop ---------- */
     const clock = new THREE.Clock();

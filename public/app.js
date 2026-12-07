@@ -103,59 +103,200 @@ function buildFallbackDays() {
   return days;
 }
 
-function renderHeatmap(daysInput) {
+/* ==========================================================================
+   Contribution heatmap
+   - full-year grids (Sun..Sat rows, real weekday alignment), "Last 12 months" + one tab per year of history
+   - month labels are placed on the column where the month starts and thinned so they can never overlap
+   - cell size is computed from the card width; if 53 weeks do not fit it scrolls (starting at the newest weeks)
+   ========================================================================== */
+const HM_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const HM_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HM_GAP = 3;
+const hm = { byDate: new Map(), lastDate: null, years: [], mode: 'last', cuts: [1, 3, 6], sample: false, weeks: 53 };
+
+const utcDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const isoOf = (dt) => dt.toISOString().slice(0, 10);
+const addDays = (dt, n) => new Date(dt.getTime() + n * 86400000);
+const fmtDay = (dt, withDow) => `${withDow ? `${HM_DOW[dt.getUTCDay()]}, ` : ''}${HM_MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}, ${dt.getUTCFullYear()}`;
+const hmLevel = (c) => (c <= 0 ? 0 : c <= hm.cuts[0] ? 1 : c <= hm.cuts[1] ? 2 : c <= hm.cuts[2] ? 3 : 4);
+
+function initHeatmap(daysInput) {
+  const real = Boolean(daysInput && daysInput.length >= 70);
+  const days = real ? daysInput : buildFallbackDays();
+  hm.sample = !real;
+  hm.byDate = new Map(days.map((d) => [d.date, Number(d.count) || 0]));
+  hm.lastDate = days.reduce((m, d) => (d.date > m ? d.date : m), days[0].date);
+
+  const years = [...new Set(days.map((d) => Number(d.date.slice(0, 4))))].sort((a, b) => b - a);
+  hm.years = years.slice(0, 6);
+
+  // GitHub-style intensity: quartiles of the non-zero days across the whole history, so years are comparable
+  const nz = days.map((d) => Number(d.count) || 0).filter((c) => c > 0).sort((a, b) => a - b);
+  const q = (p) => (nz.length ? nz[Math.min(nz.length - 1, Math.floor(p * nz.length))] : 1);
+  const c1 = Math.max(1, q(0.25));
+  const c2 = Math.max(c1 + 1, q(0.5));
+  const c3 = Math.max(c2 + 1, q(0.75));
+  hm.cuts = [c1, c2, c3];
+
+  buildYearTabs();
+  selectPeriod('last', false);
+
+  const wrap = document.getElementById('heatmap-wrapper');
+  if (wrap && 'ResizeObserver' in window) {
+    let lastW = wrap.clientWidth;
+    new ResizeObserver(() => {
+      if (Math.abs(wrap.clientWidth - lastW) > 2) { lastW = wrap.clientWidth; layoutHeatmap(); }
+    }).observe(wrap);
+  }
+}
+
+function buildYearTabs() {
+  const tabs = document.getElementById('year-tabs');
+  if (!tabs) return;
+  tabs.innerHTML = '';
+  const make = (key, label) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'year-tab';
+    b.dataset.key = String(key);
+    b.setAttribute('role', 'tab');
+    b.textContent = label;
+    b.addEventListener('click', () => selectPeriod(key, true));
+    tabs.appendChild(b);
+  };
+  make('last', 'Last 12 months');
+  hm.years.forEach((y) => make(y, String(y)));
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const list = [...tabs.querySelectorAll('.year-tab')];
+    const i = list.findIndex((t) => t.classList.contains('on'));
+    const next = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length];
+    next.focus();
+    next.click();
+  });
+}
+
+function periodRange(key) {
+  const last = utcDate(hm.lastDate);
+  if (key === 'last') return { start: addDays(last, -364), end: last, label: null };
+  return { start: new Date(Date.UTC(key, 0, 1)), end: new Date(Date.UTC(key, 11, 31)), label: String(key) };
+}
+
+function selectPeriod(key, animate) {
+  hm.mode = key;
+  document.querySelectorAll('#year-tabs .year-tab').forEach((t) => {
+    const on = t.dataset.key === String(key);
+    t.classList.toggle('on', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+    t.tabIndex = on ? 0 : -1;
+  });
+  renderHeatmapRange(periodRange(key), animate);
+}
+
+function layoutHeatmap() {
+  const wrap = document.getElementById('heatmap-wrapper');
+  if (!wrap) return;
+  const avail = wrap.clientWidth - 30 - 6; // day-label column + gap
+  const cell = Math.max(11, Math.min(18, Math.floor((avail - (hm.weeks - 1) * HM_GAP) / hm.weeks)));
+  wrap.style.setProperty('--cell', `${cell}px`);
+  placeMonthLabels(cell);
+}
+
+let hmMonthStarts = [];
+function placeMonthLabels(cell) {
+  const monthsEl = document.getElementById('heatmap-months');
+  if (!monthsEl) return;
+  monthsEl.innerHTML = '';
+  const minGap = Math.max(3, Math.ceil(40 / (cell + HM_GAP)));   // ~40px of room for a 3-letter label
+  let starts = hmMonthStarts.slice();
+  if (starts.length > 1 && starts[1].col - starts[0].col < minGap) starts = starts.slice(1);   // tiny partial first month
+  let lastCol = -99;
+  for (const s of starts) {
+    if (s.col - lastCol < minGap) continue;
+    const span = document.createElement('span');
+    span.textContent = HM_MONTHS[s.month];
+    span.style.gridColumn = String(s.col + 1);
+    monthsEl.appendChild(span);
+    lastCol = s.col;
+  }
+}
+
+function renderHeatmapRange({ start, end, label }, animate) {
   const grid = document.getElementById('heatmap-grid');
   const monthsEl = document.getElementById('heatmap-months');
   const tooltip = document.getElementById('heatmap-tooltip');
-  if (!grid || !monthsEl) return;
+  const wrap = document.getElementById('heatmap-wrapper');
+  if (!grid || !monthsEl || !wrap) return;
 
-  const sliceCount = 32 * 7;
-  const days = (daysInput && daysInput.length >= 70 ? daysInput : buildFallbackDays()).slice(-sliceCount);
-
+  const lead = start.getUTCDay();                       // blank slots so day 1 lands on its real weekday row
+  const nDays = Math.round((end - start) / 86400000) + 1;
+  hm.weeks = Math.ceil((lead + nDays) / 7);
+  grid.style.gridTemplateColumns = `repeat(${hm.weeks}, var(--cell))`;
+  monthsEl.style.gridTemplateColumns = `repeat(${hm.weeks}, var(--cell))`;
   grid.innerHTML = '';
-  monthsEl.innerHTML = '';
+  grid.classList.toggle('animate', Boolean(animate) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const weeksCount = Math.ceil(days.length / 7);
-  let lastMonth = -1;
-
-  for (let w = 0; w < weeksCount; w++) {
-    const label = document.createElement('span');
-    const dayObj = days[w * 7];
-    if (dayObj && dayObj.date) {
-      const m = new Date(`${dayObj.date}T00:00:00`).getMonth();
-      if (m !== lastMonth) {
-        label.textContent = monthNames[m];
-        lastMonth = m;
-      }
-    }
-    monthsEl.appendChild(label);
+  for (let i = 0; i < lead; i++) {
+    const pad = document.createElement('span');
+    pad.className = 'cell pad';
+    grid.appendChild(pad);
   }
 
-  for (const d of days) {
+  hmMonthStarts = [];
+  const frag = document.createDocumentFragment();
+  let total = 0, active = 0, run = 0, longest = 0, best = { c: 0, d: null };
+  for (let i = 0; i < nDays; i++) {
+    const dt = addDays(start, i);
+    const iso = isoOf(dt);
+    const col = Math.floor((lead + i) / 7);
+    if (dt.getUTCDate() === 1 || i === 0) hmMonthStarts.push({ col, month: dt.getUTCMonth() });
+
+    const future = iso > hm.lastDate;
+    const count = future ? 0 : (hm.byDate.get(iso) || 0);
     const cell = document.createElement('span');
-    const lv = Math.max(0, Math.min(4, Number(d.level ?? (d.count > 8 ? 4 : d.count > 4 ? 3 : d.count > 1 ? 2 : d.count > 0 ? 1 : 0))));
-    cell.className = `cell lv-${lv}`;
-    cell.dataset.date = d.date;
-    cell.dataset.count = String(d.count || 0);
-
-    cell.addEventListener('pointerenter', (e) => {
-      const c = Number(cell.dataset.count);
-      tooltip.textContent = `${c} contribution${c === 1 ? '' : 's'} on ${cell.dataset.date}`;
-      tooltip.classList.remove('hidden');
-      tooltip.style.left = `${e.clientX + 12}px`;
-      tooltip.style.top = `${e.clientY - 34}px`;
-    });
-    cell.addEventListener('pointermove', (e) => {
-      tooltip.style.left = `${e.clientX + 12}px`;
-      tooltip.style.top = `${e.clientY - 34}px`;
-    });
-    cell.addEventListener('pointerleave', () => {
-      tooltip.classList.add('hidden');
-    });
-
-    grid.appendChild(cell);
+    cell.className = `cell lv-${hmLevel(count)}${future ? ' future' : ''}`;
+    cell.style.setProperty('--d', `${Math.min(col, 60) * 9}ms`);
+    if (!future) {
+      cell.dataset.tip = `${count} contribution${count === 1 ? '' : 's'} on ${fmtDay(dt, true)}`;
+      total += count;
+      if (count > 0) { active += 1; run += 1; if (run > longest) longest = run; } else run = 0;
+      if (count > best.c) best = { c: count, d: dt };
+    }
+    frag.appendChild(cell);
   }
+  grid.appendChild(frag);
+
+  // one delegated tooltip handler instead of three listeners per cell
+  if (!grid.dataset.bound) {
+    grid.dataset.bound = '1';
+    const show = (e) => {
+      const cell = e.target.closest && e.target.closest('.cell[data-tip]');
+      if (!cell) { tooltip.classList.add('hidden'); return; }
+      tooltip.textContent = cell.dataset.tip;
+      tooltip.classList.remove('hidden');
+      const w = tooltip.offsetWidth || 180;
+      tooltip.style.left = `${Math.max(8, Math.min(e.clientX + 12, window.innerWidth - w - 8))}px`;
+      tooltip.style.top = `${Math.max(8, e.clientY - 38)}px`;
+    };
+    grid.addEventListener('pointerover', show);
+    grid.addEventListener('pointermove', show);
+    grid.addEventListener('pointerleave', () => tooltip.classList.add('hidden'));
+  }
+
+  layoutHeatmap();
+  wrap.scrollLeft = label && Number(label) < Number(hm.lastDate.slice(0, 4)) ? 0 : wrap.scrollWidth;
+
+  // stats, badge, caption
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('gs-total', total.toLocaleString('en-US'));
+  set('gs-active', String(active));
+  set('gs-longest', `${longest} day${longest === 1 ? '' : 's'}`);
+  set('gs-best', best.d ? `${best.c} · ${HM_MONTHS[best.d.getUTCMonth()]} ${best.d.getUTCDate()}` : '–');
+  set('gh-total-count', label ? `${total.toLocaleString('en-US')} in ${label}` : `${total.toLocaleString('en-US')} / yr`);
+  set('heatmap-caption', hm.sample
+    ? 'sample data (GitHub unreachable)'
+    : `${fmtDay(start)} – ${fmtDay(end > utcDate(hm.lastDate) ? utcDate(hm.lastDate) : end)}`);
+  grid.setAttribute('aria-label', `GitHub contribution heatmap, ${total} contributions ${label ? `in ${label}` : 'in the last 12 months'}`);
 }
 
 function renderEvents(events) {
@@ -232,12 +373,26 @@ function renderRepos(repos) {
   }
 }
 
+function describeEventClient(ev) {
+  const p = ev.payload || {};
+  const first = (t) => String(t || '').split('\n')[0].trim();
+  const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : 'Updated');
+  switch (ev.type) {
+    case 'PushEvent': return p.commits && p.commits.length ? first(p.commits[p.commits.length - 1].message) : 'Pushed commits';
+    case 'CreateEvent': return `Created ${p.ref_type || 'branch'}${p.ref ? ` ${p.ref}` : ''}`;
+    case 'DeleteEvent': return `Deleted ${p.ref_type || 'branch'}${p.ref ? ` ${p.ref}` : ''}`;
+    case 'PullRequestEvent': return `${p.action === 'closed' && p.pull_request && p.pull_request.merged ? 'Merged' : cap(p.action)} PR${p.pull_request && p.pull_request.title ? `: ${first(p.pull_request.title)}` : ''}`;
+    case 'WatchEvent': return 'Starred this repository';
+    default: return ev.type.replace(/Event$/, '');
+  }
+}
+
 async function fetchClientFallback() {
   const [profileRes, reposRes, eventsRes, contribRes] = await Promise.allSettled([
     fetch(`https://api.github.com/users/${GITHUB_USER}`).then((r) => r.ok ? r.json() : null),
     fetch(`https://api.github.com/users/${GITHUB_USER}/repos?sort=updated&per_page=6`).then((r) => r.ok ? r.json() : []),
     fetch(`https://api.github.com/users/${GITHUB_USER}/events/public?per_page=10`).then((r) => r.ok ? r.json() : []),
-    fetch(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}?y=last`).then((r) => r.ok ? r.json() : null),
+    fetch(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}?y=all`).then((r) => r.ok ? r.json() : null),
   ]);
 
   const profile = profileRes.status === 'fulfilled' && profileRes.value
@@ -257,17 +412,15 @@ async function fetchClientFallback() {
     ? eventsRes.value.slice(0, 5).map((ev) => ({
         repo: (ev.repo?.name || '').replace(`${GITHUB_USER}/`, ''),
         url: ev.repo ? `https://github.com/${ev.repo.name}` : `https://github.com/${GITHUB_USER}`,
-        summary: ev.type === 'PushEvent' && ev.payload?.commits?.[0]?.message
-          ? ev.payload.commits[0].message.split('\n')[0]
-          : ev.type.replace(/Event$/, ''),
+        summary: describeEventClient(ev),
         createdAt: ev.created_at,
       }))
     : [];
 
   const contributions = contribRes.status === 'fulfilled' && contribRes.value?.contributions
     ? {
-        total: contribRes.value.total?.lastYear ?? contribRes.value.contributions.reduce((s, d) => s + (d.count || 0), 0),
-        days: contribRes.value.contributions,
+        total: 0,
+        days: contribRes.value.contributions.map((d) => ({ date: d.date, count: d.count || 0 })),
       }
     : null;
 
@@ -275,7 +428,6 @@ async function fetchClientFallback() {
 }
 
 async function loadGitHubActivity() {
-  const totalEl = document.getElementById('gh-total-count');
   const repoCountEl = document.getElementById('gh-repo-count');
 
   let data = null;
@@ -294,13 +446,7 @@ async function loadGitHubActivity() {
     }
   }
 
-  if (data.contributions && data.contributions.days) {
-    renderHeatmap(data.contributions.days);
-    totalEl.textContent = `${data.contributions.total} / yr`;
-  } else {
-    renderHeatmap(null);
-    totalEl.textContent = 'Live';
-  }
+  initHeatmap(data.contributions && data.contributions.days ? data.contributions.days : null);
 
   renderEvents(data.events);
   renderRepos(data.repos);
@@ -337,6 +483,13 @@ function cleanGpuName(raw) {
     .replace(/\s{2,}/g, ' ')
     .replace(/[,\s]+$/, '')
     .trim();
+}
+
+function initContacts() {
+  document.querySelectorAll('.contact').forEach((el) => {
+    const ico = el.querySelector('.contact-ico');
+    if (ico && el.dataset.color) ico.style.background = el.dataset.color;
+  });
 }
 
 function initTelemetry() {
@@ -412,5 +565,6 @@ function initTelemetry() {
 document.addEventListener('DOMContentLoaded', () => {
   initTerminal();
   initTelemetry();
+  initContacts();
   loadGitHubActivity();
 });
