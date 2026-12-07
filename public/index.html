@@ -5,6 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sarthak Panda | IIT Delhi CSE, Systems, CUDA &amp; GenAI</title>
   <meta name="description" content="Sarthak Panda, IIT Delhi Computer Science, Ex-Goldman Sachs GenAI Team. Systems, Linux Kernel, CUDA, and AI Engineering." />
+  <link rel="canonical" href="https://www.panda-sarthak.com/" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307080d'/%3E%3Ctext x='32' y='42' font-family='monospace' font-size='28' font-weight='700' text-anchor='middle' fill='%23ffffff'%3ESP%3C/text%3E%3Ccircle cx='50' cy='43' r='4' fill='%23e14258'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#07080d" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Sarthak Panda" />
+  <meta property="og:title" content="Sarthak Panda | IIT Delhi CSE, Systems, CUDA &amp; GenAI" />
+  <meta property="og:description" content="Linux kernel, CUDA, networking and GenAI evals, explored as live 3D scenes." />
+  <meta property="og:url" content="https://www.panda-sarthak.com/" />
+  <meta property="og:image" content="https://www.panda-sarthak.com/og.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Sarthak Panda","url":"https://www.panda-sarthak.com/","alumniOf":"Indian Institute of Technology Delhi","sameAs":["https://github.com/sarthak-panda","https://www.linkedin.com/in/panda-sarthak/"],"knowsAbout":["Linux kernel","CUDA","Operating systems","Computer networks","LLM evaluation"]}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -24,9 +35,8 @@
       <a href="#top" class="brand" aria-label="Sarthak Panda Home">SP<span>.</span></a>
 
       <nav class="nav-links" id="nav-links" aria-label="Main navigation">
-        <a href="#about">About</a>
-        <a href="#experience">Experience</a>
-        <a href="#projects">Projects</a>
+        <a href="#top">Home</a>
+        <a href="#stack">Work</a>
         <a href="/blog">Blog</a>
         <a href="#activity">Activity</a>
       </nav>
@@ -69,7 +79,7 @@
         </div>
 
         <div class="hero-cta">
-          <a href="#projects" class="btn-primary">Explore Projects</a>
+          <a href="#stack" class="btn-primary">Explore My Work</a>
           <a href="Sarthak_Panda_CV.pdf" target="_blank" rel="noopener noreferrer" class="btn-secondary">Resume PDF</a>
           <a href="/blog" class="btn-secondary">Read Blog</a>
         </div>
@@ -109,15 +119,17 @@
 
             <div class="stats-pane">
               <div class="stats-header">
-                <span>Linux kernel</span>
-                <span>Avg</span>
-                <span>Load</span>
+                <span>live &bull; your machine</span>
+                <span></span>
+                <span></span>
               </div>
-              <div class="stats-row"><span>sched</span><span id="st-sched-avg">1.8us</span><span id="st-sched-load">98%</span></div>
-              <div class="stats-row"><span>blk-mq</span><span id="st-blk-avg">240k</span><span id="st-blk-load">94%</span></div>
-              <div class="stats-row"><span>cuda</span><span id="st-cuda-avg">0.4ms</span><span id="st-cuda-load">99%</span></div>
-              <div class="stats-row"><span>tcp-sdn</span><span id="st-tcp-avg">12ms</span><span id="st-tcp-load">96%</span></div>
-              <div class="stats-row"><span>mcp-eval</span><span id="st-mcp-avg">312ms</span><span id="st-mcp-load">100%</span></div>
+              <div class="stats-row" title="LeetCode problems solved / total problems"><span>leetcode</span><span id="st-lc-solved">&hellip;</span><span id="st-lc-pct">&hellip;</span></div>
+              <div class="lc-bar" aria-hidden="true"><i id="st-lc-fill"></i></div>
+              <div class="stats-row" title="Logical processors reported by your browser"><span>cpu</span><span id="st-cpu">&hellip;</span><span id="st-arch"></span></div>
+              <div class="stats-row wide" title="GPU reported by your browser (WebGL)"><span>gpu</span><span id="st-gpu">&hellip;</span></div>
+              <div class="stats-row" title="Device memory (browsers cap this at 8 GB) and JS heap in use"><span>ram</span><span id="st-ram">&hellip;</span><span id="st-heap"></span></div>
+              <div class="stats-row" title="Measured frames per second of this page, right now"><span>fps</span><span id="st-fps">&hellip;</span><span id="st-frame"></span></div>
+              <div class="stats-row" title="Network type and round-trip time reported by your browser"><span>net</span><span id="st-net">&hellip;</span><span id="st-rtt"></span></div>
               <div class="stats-row"><span>cgpa</span><span>9.05</span><span>#8</span></div>
             </div>
           </div>
@@ -137,8 +149,139 @@
       </div>
     </section>
 
-    <!-- Primary Bento Grid: Live GitHub Activity + 2x2 Flagship Projects -->
-    <section class="bento-section" id="projects">
+    <!-- Exploded isometric stack that walks through experience and projects (Three.js) -->
+    <section class="stack" id="stack" aria-label="Experience and projects across the system stack">
+      <div class="stack-sticky">
+        <aside class="stack-panel" id="stack-panel">
+          <div class="panel-head"><span class="panel-kicker">Experience &amp; Projects</span><span class="panel-count" id="panel-count">1 / 8</span></div>
+          <div class="panel-rail" aria-hidden="true"><i id="panel-rail-fill"></i></div>
+          <div class="panel-list" id="panel-list">
+
+            <article class="d-item on" data-step="0" data-layer="-1" tabindex="0" role="button" aria-expanded="true">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Education &bull; 2022 &ndash; 2027</span><h3>IIT Delhi, CSE Dual Degree</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>B.Tech. and M.Tech. in Computer Science with a 9.05 CGPA and department rank 8. KVPY Scholar, national top 1% in the NSEP and NSEA olympiads, and a Semester Merit Award for placing in the top 7% of the batch.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-emerald">Rank 8</span><span class="tag tag-slate">CGPA 9.05</span></div></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="1" data-layer="0" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Experience &bull; May &ndash; Jul 2026 &bull; Hyderabad</span><h3>Goldman Sachs, GenAI Team</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>Summer analyst extending the Auto Evaluation Framework to benchmark LLM response quality across modalities and configs. Built an LLM-as-a-Judge pipeline for document attachments and multi-server MCP evaluations that score tool selection, argument correctness and final answers, and compared DeepEval, Ragas and MLflow.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-cyan">GenAI</span><span class="tag tag-slate">MCP</span><span class="tag tag-slate">LLM-as-a-Judge</span></div></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="2" data-layer="0" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Research &bull; May &ndash; Jun 2024 &bull; IIT Delhi</span><h3>SURA: Heuristic Sieving for SVP</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>Research internship with Prof. Rajendra Kumar on the shortest vector problem. Designed an RP-tree augmented NV-sieve that swaps LSH lookups for defeatist tree searches, and proved the sieving time falls from O(2<sup>0.328n</sup>) to O(2<sup>0.207n</sup>).</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-crimson">Research</span><span class="tag tag-slate">Lattices</span></div></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="3" data-layer="1" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Project &bull; Mar 2025 &bull; Operating Systems</span><h3>Linux Kernel Gang Scheduler</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>A custom Linux scheduling class that co-schedules interdependent HPC threads across cores at the same time. Adds gang registration syscalls, linked-list runqueues, and IPI-based synchronisation with per-CPU variables and timer callbacks.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-crimson">C++</span><span class="tag tag-slate">Linux</span></div><a class="d-link" href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="4" data-layer="1" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Project &bull; Apr 2025 &bull; Operating Systems</span><h3>Smart Block Device Driver</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>A loadable kernel module on the multi-queue block layer. Writes are absorbed asynchronously by a workqueue-managed cache that can be resized at runtime through procfs, and coherency is validated on ext4 loopback devices with direct-I/O tests.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-crimson">C++</span><span class="tag tag-slate">Linux</span></div><a class="d-link" href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="5" data-layer="2" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Project &bull; Oct 2024 &bull; Computer Networks</span><h3>TCP-over-UDP SDN</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>A reliable transport built on UDP with cumulative ACKs, timeout resends and fast recovery, plus TCP Reno and Cubic congestion control. Benchmarked on Mininet linear and dumbbell topologies with throughput, RTT and Jain&rsquo;s fairness index.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-slate">Python</span><span class="tag tag-slate">C++</span><span class="tag tag-slate">Mininet</span></div><a class="d-link" href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="6" data-layer="3" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Project &bull; Apr 2025 &bull; Parallel Programming</span><h3>CUDA Parallel Matrix Rearrangement</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>Rearranges a matrix so every cell holds the maximum of its top-left submatrix. Frequencies are counted with atomic histograms across CUDA block threads, then an in-block Blelloch scan in shared memory gives O(log n) prefix sums.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-emerald">CUDA</span><span class="tag tag-slate">C++</span></div><a class="d-link" href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a></div>
+                </div></div>
+              </div>
+            </article>
+
+            <article class="d-item" data-step="7" data-layer="3" tabindex="0" role="button" aria-expanded="false">
+              <div class="d-inner">
+                <header class="d-head"><span class="d-kicker">Project &bull; Apr 2024 &bull; Computer Architecture</span><h3>Configurable Cache Simulator</h3></header>
+                <div class="d-body"><div class="d-body-in">
+                  <p>A C++ simulator for m-way set-associative caches with LRU or FIFO replacement, write-back or write-through, and write-allocate options. Used on load and store traces to find the parameters that maximise hit ratio.</p>
+                  <div class="d-foot"><div class="tags"><span class="tag tag-slate">C++</span><span class="tag tag-slate">Architecture</span></div><a class="d-link" href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a></div>
+                </div></div>
+              </div>
+            </article>
+
+          </div>
+        </aside>
+
+        <div class="stack-stage">
+          <canvas id="stack-canvas" class="stack-canvas" aria-hidden="true"></canvas>
+          <div class="stack-labels" id="stack-labels">
+            <button type="button" class="stack-label right"><span class="lab-body"><b>User Space</b><i>GenAI evals &bull; research</i></span></button>
+            <button type="button" class="stack-label left"><span class="lab-body"><b>Kernel Space</b><i>Gang scheduler &bull; blk-mq</i></span></button>
+            <button type="button" class="stack-label right"><span class="lab-body"><b>Network</b><i>TCP Reno / Cubic &bull; SDN</i></span></button>
+            <button type="button" class="stack-label left"><span class="lab-body"><b>Hardware</b><i>CUDA SMs &bull; caches</i></span></button>
+          </div>
+        </div>
+        <div class="stack-hint"><span class="hint-line"></span>scroll to walk the stack</div>
+      </div>
+    </section>
+
+    <!-- Areas of technical interest: live 3D cards -->
+    <section class="interests" id="interests">
+      <h2 class="interests-title">Areas of technical interest</h2>
+      <div class="interests-grid">
+        <article class="tech-card reveal" data-scene="cpu">
+          <div class="tech-visual"><canvas aria-hidden="true"></canvas></div>
+          <h3>Systems Engineering</h3>
+          <p>Linux kernel, scheduling, block I/O, CPU architecture.</p>
+        </article>
+        <article class="tech-card reveal" data-scene="cuda">
+          <div class="tech-visual"><canvas aria-hidden="true"></canvas></div>
+          <h3>Parallel Computing</h3>
+          <p>CUDA, prefix scans, OpenMP, MPI.</p>
+        </article>
+        <article class="tech-card reveal" data-scene="net">
+          <div class="tech-visual"><canvas aria-hidden="true"></canvas></div>
+          <h3>Networking</h3>
+          <p>TCP congestion control, SDN, Mininet.</p>
+        </article>
+        <article class="tech-card reveal" data-scene="ai">
+          <div class="tech-visual"><canvas aria-hidden="true"></canvas></div>
+          <h3>AI Infrastructure</h3>
+          <p>LLM evals, MCP, LLM-as-a-judge.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Live GitHub Activity + Latest on GitHub -->
+    <section class="bento-section" id="live">
       <article class="card activity-card spotlight reveal" id="activity">
         <div class="activity-header">
           <h2>Live GitHub Activity</h2>
@@ -190,102 +333,13 @@
         </div>
       </article>
 
-      <div class="projects-grid">
-        <article class="card project-card spotlight reveal" data-project="gang-scheduler" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>Linux Kernel Gang Scheduler</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-crimson">C++</span>
-              <span class="tag tag-slate">Linux</span>
-            </div>
-            <span class="card-meta">IPI Sync &bull; Syscalls</span>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="block-driver" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>Smart Block Device Driver</h3>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-crimson">C++</span>
-              <span class="tag tag-slate">Linux</span>
-            </div>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="cuda-matrix" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>CUDA Parallel Matrix</h3>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-icon" aria-label="Open on GitHub" onclick="event.stopPropagation()">&#8599;</a>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-emerald">CUDA</span>
-              <span class="tag tag-slate">C++</span>
-            </div>
-            <span class="card-meta">Blelloch Scan &bull; O(log n)</span>
-          </div>
-        </article>
-
-        <article class="card project-card spotlight reveal" data-project="tcp-udp-sdn" tabindex="0" role="button">
-          <div class="card-top">
-            <h3>TCP-over-UDP SDN</h3>
-          </div>
-          <div class="card-bottom">
-            <div class="tags">
-              <span class="tag tag-slate">Python</span>
-              <span class="tag tag-slate">C++</span>
-            </div>
-            <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="card-arrow" aria-label="Open on GitHub" onclick="event.stopPropagation()">&rarr;</a>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- Compact Experience & Credentials Strip -->
-    <section class="compact-strip" id="experience">
-      <div class="strip-grid">
-        <article class="card mini-card spotlight reveal">
-          <div class="mini-top">
-            <span class="mini-kicker">May - Jul 2026 &bull; Hyderabad</span>
-            <span class="tag tag-cyan">GenAI</span>
-          </div>
-          <h3>Goldman Sachs</h3>
-          <p class="mini-line">Auto Eval Framework &bull; LLM-as-a-Judge &bull; Multi-Server MCP</p>
-        </article>
-
-        <article class="card mini-card spotlight reveal">
-          <div class="mini-top">
-            <span class="mini-kicker">May - Jun 2024 &bull; IIT Delhi</span>
-            <span class="tag tag-crimson">Research</span>
-          </div>
-          <h3>SURA: SVP Sieving</h3>
-          <p class="mini-line">RP-Tree NV-Sieve &bull; O(2<sup>0.328n</sup>) &rarr; O(2<sup>0.207n</sup>)</p>
-        </article>
-
-        <article class="card mini-card spotlight reveal">
-          <div class="mini-top">
-            <span class="mini-kicker">2022 - 2027 &bull; Dual Degree</span>
-            <span class="tag tag-emerald">Rank 8</span>
-          </div>
-          <h3>IIT Delhi CSE</h3>
-          <p class="mini-line">CGPA 9.05/10 &bull; KVPY Scholar &bull; Top 1% NSEP &amp; NSEA</p>
-        </article>
-      </div>
-    </section>
-
-    <!-- Live Public Repositories Strip -->
-    <section class="repos-strip reveal" id="live-repos-section">
-      <div class="strip-header">
-        <h2>Latest on GitHub</h2>
-        <a href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer" class="view-all-link">All repositories &rarr;</a>
-      </div>
-      <div class="repos-row" id="live-repos"></div>
+      <article class="card repos-card spotlight reveal" id="live-repos-section">
+        <div class="activity-header">
+          <h2>Latest on GitHub</h2>
+          <a href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer" class="view-all-link">All repositories &rarr;</a>
+        </div>
+        <div class="repos-col" id="live-repos"><div class="repo-row muted">Loading repositories&hellip;</div></div>
+      </article>
     </section>
 
     <!-- Core Stack & Direct Links Footer -->
@@ -313,27 +367,10 @@
     </footer>
   </main>
 
-  <!-- Project Quick-View Modal -->
-  <div class="modal-backdrop hidden" id="project-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <span class="modal-meta" id="modal-meta"></span>
-          <h3 id="modal-title"></h3>
-        </div>
-        <button class="modal-close" id="modal-close" aria-label="Close">&times;</button>
-      </div>
-      <ul class="modal-points" id="modal-points"></ul>
-      <div class="modal-foot">
-        <div class="tags" id="modal-tags"></div>
-        <a href="https://github.com/sarthak-panda" target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm" id="modal-gh-link">View on GitHub &#8599;</a>
-      </div>
-    </div>
-  </div>
-
   <div class="heatmap-tooltip hidden" id="heatmap-tooltip"></div>
 
   <script src="common.js"></script>
   <script src="app.js"></script>
+  <script src="immersive.js"></script>
 </body>
 </html>

@@ -32,6 +32,9 @@ const SESSION_COOKIE = 'sp_session';
 const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;      // 12 h of inactivity
 const SESSION_ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days hard limit
 const CACHE_TTL_MS = 10 * 60 * 1000;
+const LEETCODE_USER = process.env.LEETCODE_USERNAME || 'panda-sarthak';
+const LEETCODE_GRAPHQL = process.env.LEETCODE_GRAPHQL_URL || 'https://leetcode.com/graphql';
+const LEETCODE_TTL_MS = 30 * 60 * 1000;
 const MAX_JSON_BYTES = 512 * 1024;
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY !== '0' : IS_PROD;
@@ -304,6 +307,69 @@ async function fetchJson(url, headers = {}) {
   }
 }
 
+/* ---------- LeetCode (live solved count, proxied + cached; browsers can't call it directly) ---------- */
+let leetcodeCache = { data: null, fetchedAt: 0 };
+
+function parseLeetCode(json) {
+  const user = json && json.data && json.data.matchedUser;
+  const totals = json && json.data && json.data.allQuestionsCount;
+  if (!user || !Array.isArray(totals)) throw new Error('unexpected LeetCode payload');
+  const pick = (arr, d) => {
+    const row = (arr || []).find((r) => r.difficulty === d);
+    return row ? Number(row.count) || 0 : 0;
+  };
+  const solvedArr = user.submitStatsGlobal && user.submitStatsGlobal.acSubmissionNum;
+  const solved = { all: pick(solvedArr, 'All'), easy: pick(solvedArr, 'Easy'), medium: pick(solvedArr, 'Medium'), hard: pick(solvedArr, 'Hard') };
+  const total = { all: pick(totals, 'All'), easy: pick(totals, 'Easy'), medium: pick(totals, 'Medium'), hard: pick(totals, 'Hard') };
+  if (!total.all) throw new Error('LeetCode total missing');
+  return {
+    live: true,
+    username: LEETCODE_USER,
+    solved,
+    total,
+    percent: Math.round((solved.all / total.all) * 1000) / 10,
+    ranking: user.profile && user.profile.ranking ? Number(user.profile.ranking) : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function getLeetCodeData() {
+  const now = Date.now();
+  if (leetcodeCache.data && now - leetcodeCache.fetchedAt < LEETCODE_TTL_MS) return leetcodeCache.data;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(LEETCODE_GRAPHQL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Referer: 'https://leetcode.com',
+        'User-Agent': 'Mozilla/5.0 (compatible; sarthak-panda-portfolio)',
+      },
+      body: JSON.stringify({
+        query: `query stats($username: String!) {
+          allQuestionsCount { difficulty count }
+          matchedUser(username: $username) {
+            profile { ranking }
+            submitStatsGlobal { acSubmissionNum { difficulty count } }
+          }
+        }`,
+        variables: { username: LEETCODE_USER },
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} from LeetCode`);
+    const payload = parseLeetCode(await res.json());
+    leetcodeCache = { data: payload, fetchedAt: now };
+    return payload;
+  } catch (err) {
+    if (leetcodeCache.data) return { ...leetcodeCache.data, stale: true }; // serve last good value
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function getGitHubData() {
   const now = Date.now();
   if (githubCache.data && now - githubCache.fetchedAt < CACHE_TTL_MS) {
@@ -533,6 +599,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, await getGitHubData(), { 'Cache-Control': 'public, max-age=180' });
       } catch {
         return sendJson(res, 502, { error: 'GitHub fetch failed', live: false });
+      }
+    }
+
+    if (urlPath === '/api/leetcode' && method === 'GET') {
+      try {
+        return sendJson(res, 200, await getLeetCodeData(), { 'Cache-Control': 'public, max-age=300' });
+      } catch {
+        return sendJson(res, 502, { live: false, error: 'LeetCode fetch failed' });
       }
     }
 

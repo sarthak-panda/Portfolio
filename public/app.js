@@ -2,52 +2,6 @@
 
 const GITHUB_USER = 'sarthak-panda';
 
-const PROJECTS = {
-  'gang-scheduler': {
-    title: 'Linux Kernel Gang Scheduler',
-    meta: 'Mar 2025 • Operating Systems • IIT Delhi',
-    tags: [{ label: 'C++', cls: 'tag-crimson' }, { label: 'Linux', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
-    points: [
-      'Custom Linux gang scheduling class co-scheduling HPC threads simultaneously across cores.',
-      'Added kernel syscalls (sys_register_gang, sys_exit_gang, sys_list) and linked-list runqueues.',
-      'IPI-based cross-core synchronization with per-CPU variables and timer callbacks.',
-    ],
-  },
-  'block-driver': {
-    title: 'Smart Block Device Driver',
-    meta: 'Apr 2025 • Operating Systems • IIT Delhi',
-    tags: [{ label: 'C++', cls: 'tag-crimson' }, { label: 'Linux', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
-    points: [
-      'Loadable Linux kernel module built on the multi-queue block layer (blk-mq).',
-      'Async writes with workqueue-managed in-memory caching and runtime procfs size tuning.',
-      'Validated coherency on ext4 loopback devices with automated direct I/O stress tests.',
-    ],
-  },
-  'cuda-matrix': {
-    title: 'CUDA Parallel Matrix Rearrangement',
-    meta: 'Apr 2025 • Parallel Programming • IIT Delhi',
-    tags: [{ label: 'CUDA', cls: 'tag-emerald' }, { label: 'C++', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
-    points: [
-      'GPU frequency counting across CUDA block threads using lock-free atomic increments.',
-      'Shared-memory Blelloch scan (upsweep + downsweep) for O(log n) exclusive prefix sums.',
-      'Rearranges matrix entries so each cell equals the max of its top-left submatrix.',
-    ],
-  },
-  'tcp-udp-sdn': {
-    title: 'TCP-over-UDP SDN Protocol',
-    meta: 'Oct 2024 • Computer Networks • IIT Delhi',
-    tags: [{ label: 'Python', cls: 'tag-slate' }, { label: 'C++', cls: 'tag-slate' }],
-    url: `https://github.com/${GITHUB_USER}`,
-    points: [
-      'Reliable transport over UDP with cumulative ACKs, timeout resends, and fast recovery.',
-      'Implemented TCP Reno (slow-start, AIMD) and TCP Cubic congestion control.',
-      'Benchmarked throughput, RTT, and Jain fairness on linear & dumbbell Mininet topologies.',
-    ],
-  },
-};
 
 
 /* ==========================================================================
@@ -81,27 +35,13 @@ function initTerminal() {
     });
   });
 
-  setInterval(() => {
-    const sched = (1.6 + Math.random() * 0.4).toFixed(1);
-    const blk = Math.floor(236 + Math.random() * 14);
-    const cuda = (0.35 + Math.random() * 0.12).toFixed(2);
-    const mcp = Math.floor(295 + Math.random() * 35);
-    const elS = document.getElementById('st-sched-avg');
-    const elB = document.getElementById('st-blk-avg');
-    const elC = document.getElementById('st-cuda-avg');
-    const elM = document.getElementById('st-mcp-avg');
-    if (elS) elS.textContent = `${sched}us`;
-    if (elB) elB.textContent = `${blk}k`;
-    if (elC) elC.textContent = `${cuda}ms`;
-    if (elM) elM.textContent = `${mcp}ms`;
-  }, 2400);
-
   const COMMANDS = {
-    help: 'Commands: whoami, exp, projects, skills, blog, contact, clear',
+    help: 'Commands: whoami, exp, projects, skills, leetcode, blog, contact, clear',
     whoami: 'Sarthak Panda | IIT Delhi Dual Degree CSE (CGPA 9.05, Dept. Rank 8)',
     exp: 'Goldman Sachs GenAI Team (2026) | IIT Delhi SURA SVP Research (2024)',
     projects: 'Linux Gang Scheduler | Smart Block Driver | CUDA Parallel Matrix | TCP-over-UDP SDN',
     skills: 'C/C++, Python, CUDA, Linux Kernel, OpenMP, MPI, PyTorch, MCP, DeepEval, Ragas',
+    leetcode: () => (window.__leetcode ? `LeetCode: ${window.__leetcode.solved.all} / ${window.__leetcode.total.all} solved (${window.__leetcode.percent}%)` : 'LeetCode stats are still loading, try again in a moment.'),
     blog: 'Notes & articles live at /blog (opening now...)',
     contact: 'cs5221217@iitd.ac.in | github.com/sarthak-panda | linkedin.com/in/panda-sarthak',
   };
@@ -125,7 +65,8 @@ function initTerminal() {
 
     const out = document.createElement('div');
     out.className = 'sh-res';
-    out.textContent = COMMANDS[cmd] || `command not found: ${raw} (try 'help')`;
+    const reply = COMMANDS[cmd];
+    out.textContent = typeof reply === 'function' ? reply() : (reply || `command not found: ${raw} (try 'help')`);
     shellOutput.appendChild(out);
 
     shellOutput.scrollTop = shellOutput.scrollHeight;
@@ -260,23 +201,22 @@ function renderEvents(events) {
 
 function renderRepos(repos) {
   const container = document.getElementById('live-repos');
-  const section = document.getElementById('live-repos-section');
-  if (!container || !section) return;
+  const card = document.getElementById('live-repos-section');
+  if (!container || !card) return;
 
-  const list = repos && repos.length ? repos.slice(0, 3) : [];
+  const list = repos && repos.length ? repos.slice(0, 6) : [];
   if (!list.length) {
-    section.classList.add('hidden');
+    container.innerHTML = '<a class="repo-row" href="https://github.com/sarthak-panda?tab=repositories" target="_blank" rel="noopener noreferrer"><span class="repo-name">Browse all repositories</span><span class="repo-lang">GitHub &rarr;</span></a>';
     return;
   }
 
-  section.classList.remove('hidden');
   container.innerHTML = '';
   for (const r of list) {
     const a = document.createElement('a');
     a.href = r.url;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    a.className = 'card repo-pill-card spotlight';
+    a.className = 'repo-row';
 
     const name = document.createElement('span');
     name.className = 'repo-name';
@@ -284,13 +224,12 @@ function renderRepos(repos) {
 
     const meta = document.createElement('span');
     meta.className = 'repo-lang';
-    meta.textContent = r.stars > 0 ? `${r.language} • ★${r.stars}` : r.language;
+    meta.textContent = r.stars > 0 ? `${r.language || ''} \u2022 \u2605${r.stars}` : (r.language || '');
 
     a.appendChild(name);
     a.appendChild(meta);
     container.appendChild(a);
   }
-  initSpotlights();
 }
 
 async function fetchClientFallback() {
@@ -374,53 +313,104 @@ async function loadGitHubActivity() {
 /* ==========================================================================
    7. Project Quick-View Modal, Mobile Nav & Scroll Reveal
    ========================================================================== */
-function initProjectModal() {
-  const modal = document.getElementById('project-modal');
-  const closeBtn = document.getElementById('modal-close');
-  const titleEl = document.getElementById('modal-title');
-  const metaEl = document.getElementById('modal-meta');
-  const pointsEl = document.getElementById('modal-points');
-  const tagsEl = document.getElementById('modal-tags');
-  const ghLink = document.getElementById('modal-gh-link');
-
-  function openProject(key) {
-    const p = PROJECTS[key];
-    if (!p) return;
-    titleEl.textContent = p.title;
-    metaEl.textContent = p.meta;
-    ghLink.href = p.url;
-    pointsEl.innerHTML = p.points.map((pt) => `<li>${escapeHtml(pt)}</li>`).join('');
-    tagsEl.innerHTML = p.tags.map((t) => `<span class="tag ${t.cls}">${escapeHtml(t.label)}</span>`).join('');
-    modal.classList.remove('hidden');
+/* ==========================================================================
+   Live telemetry in the terminal: real values, no random numbers.
+   - LeetCode: solved / total problems via /api/leetcode (server-side proxy)
+   - cpu / gpu / ram / net: what the visitor's browser reports about their machine
+   - fps / heap: measured live in this tab
+   ========================================================================== */
+/* Turn a raw WebGL renderer string into a short, readable GPU name. */
+function cleanGpuName(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const angle = s.match(/^ANGLE \((.*)\)$/);
+  if (angle) {
+    const parts = angle[1].split(',').map((x) => x.trim());
+    s = parts.length >= 2 ? parts[1] : parts[0];       // vendor, renderer, backend
   }
+  return s
+    .replace(/\(R\)|\(TM\)/gi, '')
+    .replace(/\(0x[0-9a-f]+\)/gi, '')
+    .replace(/ANGLE\s+\w+\s+Renderer:\s*/i, '')
+    .replace(/\b(Direct3D\d*|vs_\d_\d|ps_\d_\d)\b/gi, '')
+    .replace(/\/PCIe\/SSE2/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/[,\s]+$/, '')
+    .trim();
+}
 
-  function closeModal() {
-    modal.classList.add('hidden');
-  }
+function initTelemetry() {
+  const $ = (id) => document.getElementById(id);
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-  document.querySelectorAll('.project-card').forEach((card) => {
-    card.addEventListener('click', () => openProject(card.dataset.project));
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openProject(card.dataset.project);
-      }
-    });
-  });
-
-  closeBtn.addEventListener('click', closeModal);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) closeModal();
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.add('hidden'));
+  async function loadLeetCode() {
+    try {
+      const res = await fetch('/api/leetcode');
+      if (!res.ok) throw new Error('bad status');
+      const d = await res.json();
+      if (!d.live) throw new Error('not live');
+      window.__leetcode = d;
+      set('st-lc-solved', `${d.solved.all}/${compact(d.total.all)}`);
+      set('st-lc-pct', `${d.percent.toFixed(1)}%`);
+      const fill = $('st-lc-fill');
+      if (fill) fill.style.width = `${Math.max(2, Math.min(100, d.percent))}%`;
+      const row = $('st-lc-solved') && $('st-lc-solved').parentElement;
+      if (row) row.title = `LeetCode: ${d.solved.easy} easy, ${d.solved.medium} medium, ${d.solved.hard} hard solved of ${d.total.all} problems`;
+    } catch {
+      set('st-lc-solved', 'offline');
+      set('st-lc-pct', '');
     }
-  });
+  }
+  loadLeetCode();
+  setInterval(loadLeetCode, 10 * 60 * 1000);
+
+  const nav = navigator;
+  set('st-cpu', nav.hardwareConcurrency ? `${nav.hardwareConcurrency} thr` : 'n/a');
+  const plat = (nav.userAgentData && nav.userAgentData.platform) || nav.platform || '';
+  set('st-arch', plat.replace(/^Win32$/, 'Windows').replace(/^MacIntel$/, 'macOS').slice(0, 9));
+  set('st-ram', nav.deviceMemory ? `${nav.deviceMemory >= 8 ? '\u2265' : ''}${nav.deviceMemory} GB` : 'n/a');
+
+  try {
+    const gl = document.createElement('canvas').getContext('webgl');
+    const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    let name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+    name = cleanGpuName(name);
+    set('st-gpu', name || 'hidden by browser');
+    const g = $('st-gpu');
+    if (g) g.title = name;
+  } catch {
+    set('st-gpu', 'n/a');
+  }
+
+  let frames = 0;
+  let last = performance.now();
+  function loop(now) {
+    frames += 1;
+    if (now - last >= 1000) {
+      const fps = Math.round((frames * 1000) / (now - last));
+      set('st-fps', `${fps}`);
+      const ms = 1000 / Math.max(1, fps);
+      set('st-frame', `${ms >= 10 ? Math.round(ms) : ms.toFixed(1)}ms`);
+      frames = 0; last = now;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  function slow() {
+    const c = nav.connection || nav.mozConnection || nav.webkitConnection;
+    set('st-net', c && c.effectiveType ? c.effectiveType : (nav.onLine ? 'online' : 'offline'));
+    set('st-rtt', c && typeof c.rtt === 'number' ? `${c.rtt}ms` : '');
+    const m = performance && performance.memory;
+    if (m) set('st-heap', `${Math.round(m.usedJSHeapSize / 1048576)}MB`);
+  }
+  slow();
+  setInterval(slow, 2000);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   initTerminal();
-  initProjectModal();
+  initTelemetry();
   loadGitHubActivity();
 });
