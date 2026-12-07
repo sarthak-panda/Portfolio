@@ -108,3 +108,6 @@
 
 .article-head .tags { margin-top: 14px; }
 .article-head .article-actions { margin-top: 16px; }
+
+.blog-more { display: flex; justify-content: center; margin: 28px 0 8px; }
+.blog-more .hidden { display: none; }
