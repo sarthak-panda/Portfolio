@@ -113,6 +113,9 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   ok(r.status === 200, 'draft can be published');
   list = (await (await fetch(`${BASE}/api/blogs`)).json()).posts;
   ok(list.some((p) => p.id === draft.id), 'published post appears publicly');
+  r = await fetch(`${BASE}/api/admin/import`, { method: 'POST', headers: A, body: JSON.stringify([{ id: 'restored-one', title: 'Restored', content: 'Body', createdAt: '2025-01-01T00:00:00Z' }, { id: 'bad id!', title: 'x', content: 'y' }, draft]) });
+  const imp = await r.json(); ok(r.status === 200 && imp.valid === 2 && imp.added === 1, 'import restores a backup and skips invalid/duplicate posts', JSON.stringify(imp));
+  r = await fetch(`${BASE}/api/admin/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }); ok(r.status === 401, 'import requires auth');
   r = await fetch(`${BASE}/api/blogs/${draft.id}`, { method: 'DELETE', headers: A }); ok(r.status === 200, 'delete works');
 
   // export

@@ -185,6 +185,8 @@
         ${barHtml('Posts', `
           <a class="btn-secondary" href="/blog" target="_blank" rel="noopener">View blog</a>
           <button class="btn-secondary" id="export">Export backup</button>
+          <button class="btn-secondary" id="import">Import backup</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden />
           <button class="btn-primary" id="new">+ New post</button>
           <button class="btn-secondary" id="signout">Sign out</button>`)}
         <div class="panel post-table">
@@ -205,6 +207,17 @@
         a.click();
         URL.revokeObjectURL(a.href);
       } catch { toast('Export failed', true); }
+    });
+    $('#import').addEventListener('click', () => $('#import-file').click());
+    $('#import-file').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const r = await api('/api/admin/import', { method: 'POST', body: await file.text(), headers: { 'Content-Type': 'application/json' } });
+        toast(`Imported ${r.added} new post${r.added === 1 ? '' : 's'} (${r.valid - r.added} already existed)`);
+        showDashboard();
+      } catch (err) { toast(err.message || 'Import failed', true); }
+      e.target.value = '';
     });
     $('.post-table').addEventListener('click', onRowClick);
     function onRowClick(e) {
