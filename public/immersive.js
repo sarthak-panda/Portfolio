@@ -299,6 +299,7 @@
       let p = 0, pS = 0, hover = -1, step = -1, camY = 0;
       let W = 1, H = 1;
       const bw = [120, 120, 120, 120];
+      const labY = [], lastOn = [], lastDim = [];
       const ray = new THREE.Raycaster();
       const v3 = new THREE.Vector3();
       const scrollToP = (tp) => {
@@ -336,6 +337,16 @@
         pointer.nx = ((e.clientX - r.left) / r.width) * 2 - 1; pointer.ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
       }, { passive: true });
 
+      function measurePanel() {
+        // reserve exactly the tallest card's height so a long description is never clipped
+        const head = panel.querySelector('.panel-head');
+        let tallest = 0;
+        items.forEach((it) => {
+          const h = it.querySelector('.d-head').offsetHeight + it.querySelector('.d-body-in').scrollHeight + 52;
+          if (h > tallest) tallest = h;
+        });
+        stackSec.style.setProperty('--panel-h', `${Math.ceil(tallest + (head ? head.offsetHeight + 20 : 40) + 14)}px`);
+      }
       function measureLabels() {
         labelEls.forEach((el, i) => { bw[i] = (el.firstElementChild ? el.firstElementChild.offsetWidth : 120) + 34; });
       }
@@ -346,16 +357,17 @@
         camera.aspect = W / H;
         camera.updateProjectionMatrix();
         measureLabels();
+        measurePanel();
       }
       new ResizeObserver(resize).observe(canvas);
       resize();
-      if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureLabels);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureLabels(); measurePanel(); });
 
       const entry = { visible: true, tick };
       tickers.push(entry);
       new IntersectionObserver((e) => {
         entry.visible = e[0].isIntersecting;
-        document.body.classList.toggle('bg-paused', entry.visible); // free the GPU/CPU from the 2D background while 3D plays
+        document.body.classList.toggle('bg-lite', entry.visible); // 2D background keeps moving, at half rate, while 3D plays
       }).observe(stackSec);
 
       function readProgress() {
@@ -424,16 +436,22 @@
         camera.position.set(Math.sin(az) * Math.cos(el) * dist, camY + Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
         camera.lookAt(0, camY, 0);
 
-        // labels: anchored at the screen-left / screen-right edge of each slab, so they never jump while the stack spins
-        const rx = Math.cos(az), rz = -Math.sin(az), R = SZ * 0.74;
+        // labels: fixed left / right columns; only the height follows the layer (eased), so nothing slides sideways while the stack spins
+        const half = Math.min(W / 2 - 8, W * (W < 700 ? 0.36 : 0.31));
+        const kY = reduced ? 1 : 1 - Math.exp(-dt * 10);
         labelEls.forEach((el2, i) => {
           const side = i % 2 === 0 ? 1 : -1;
-          v3.set(side * R * rx, LAYERS[i].y, side * R * rz).project(camera);
-          let sx = (v3.x * 0.5 + 0.5) * W;
-          sx = side > 0 ? Math.min(sx, W - 8 - bw[i]) : Math.max(sx, 8 + bw[i]); // keep labels on screen
-          el2.style.transform = `translate3d(${sx.toFixed(1)}px, ${((-v3.y * 0.5 + 0.5) * H).toFixed(1)}px, 0)`;
-          el2.classList.toggle('on', i === activeLayer || i === hot);
-          el2.classList.toggle('dim', activeLayer >= 0 && i !== activeLayer && i !== hot);
+          v3.set(0, LAYERS[i].y, 0).project(camera);
+          const ty = (-v3.y * 0.5 + 0.5) * H;
+          labY[i] = labY[i] === undefined ? ty : labY[i] + (ty - labY[i]) * kY;
+          const sx = side > 0
+            ? Math.min(W / 2 + half, W - 8 - bw[i])
+            : Math.max(W / 2 - half, 8 + bw[i]);
+          el2.style.transform = `translate3d(${sx.toFixed(1)}px, ${labY[i].toFixed(1)}px, 0)`;
+          const on = i === activeLayer || i === hot;
+          if (on !== lastOn[i]) { lastOn[i] = on; el2.classList.toggle('on', on); }
+          const dim = activeLayer >= 0 && !on;
+          if (dim !== lastDim[i]) { lastDim[i] = dim; el2.classList.toggle('dim', dim); }
         });
         railFill.style.transform = `scaleY(${pS.toFixed(4)})`;
         stackSec.classList.toggle('exploded', e > 0.6);

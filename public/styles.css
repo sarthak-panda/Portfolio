@@ -2006,3 +2006,14 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
 }
 .stats-pane { font-size: 0.7rem; gap: 3px; justify-content: flex-start; }
 .no3d .d-kicker { max-height: 1.4em; opacity: 1; }
+
+/* ---- polish: steady labels, mobile panel never clipped ---- */
+.lab-body i { max-height: 1.4em; opacity: 0; transition: opacity 0.3s ease; }
+.stack.exploded .lab-body i, .stack-label.on .lab-body i { opacity: 1; }
+.stack-label { transition: opacity 0.4s ease; }
+@media (max-width: 900px) {
+  .stack-sticky { grid-template-rows: minmax(0, 1fr) var(--panel-h, 46svh); padding-top: 64px; box-sizing: border-box; }
+  .stack-panel { align-self: end; padding-bottom: 14px; overflow: visible; }
+  .panel-list { overflow: visible; }
+  .stack-hint { top: auto; bottom: auto; display: none; }
+}

@@ -78,8 +78,10 @@ function initGraphBackground() {
 
   const maxDist = 165;
 
+  let skip = false;
   function tick() {
-    if (document.body.classList.contains('bg-paused') || document.hidden) { requestAnimationFrame(tick); return; } // 3D stack is playing
+    if (document.hidden) { requestAnimationFrame(tick); return; }
+    if (document.body.classList.contains('bg-lite') && (skip = !skip)) { requestAnimationFrame(tick); return; } // half rate while the 3D stack plays
     ctx.clearRect(0, 0, width, height);
 
     for (const n of nodes) {
