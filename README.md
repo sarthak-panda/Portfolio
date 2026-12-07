@@ -73,12 +73,10 @@ The blog talks to a storage backend chosen by environment variables:
 
 **Restoring posts:** in the admin, **Import backup** accepts a `blogs.json` exported earlier (existing ids are skipped, so it is safe to repeat). If the blog shows no posts after enabling Supabase, check `/health`: `storage.error` shows what Supabase rejected (for example a wrong key or the SQL not having been run).
 
+## Resume PDF sync
+
+`.github/workflows/sync-resume.yml` builds `main.tex` from the `Sarthak_Panda_CV_LaTeX` repo and opens a PR that updates `public/Sarthak_Panda_CV.pdf` whenever the CV source commit changes. It runs every 6 hours and on demand (Actions tab > Sync resume PDF > Run workflow). Requires **Settings > Actions > General > Workflow permissions: Read and write** and **Allow GitHub Actions to create and approve pull requests**.
 
 ## Thanks For Visiting!
 
 <img width="1200" height="676" alt="HFeCUuaXsAAKRiD" src="https://github.com/user-attachments/assets/570965f0-1532-4d0b-9183-8a503e577512" />
-
-
-## Resume PDF sync
-
-`.github/workflows/sync-resume.yml` builds `main.tex` from the `Sarthak_Panda_CV_LaTeX` repo and opens a PR that updates `public/Sarthak_Panda_CV.pdf` whenever the CV source commit changes. It runs every 6 hours and on demand (Actions tab > Sync resume PDF > Run workflow). Requires **Settings > Actions > General > Workflow permissions: Read and write** and **Allow GitHub Actions to create and approve pull requests**.
