@@ -203,7 +203,7 @@
         const blob = await res.blob();
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = 'blogs.json';
+        a.download = 'blog-backup.json';
         a.click();
         URL.revokeObjectURL(a.href);
       } catch { toast('Export failed', true); }
@@ -214,7 +214,7 @@
       if (!file) return;
       try {
         const r = await api('/api/admin/import', { method: 'POST', body: await file.text(), headers: { 'Content-Type': 'application/json' } });
-        toast(`Imported ${r.added} new post${r.added === 1 ? '' : 's'} (${r.valid - r.added} already existed)`);
+        toast(`Imported ${r.added} new post${r.added === 1 ? '' : 's'}, ${r.imagesRestored || 0} image${r.imagesRestored === 1 ? '' : 's'} (${r.valid - r.added} posts already existed)`);
         showDashboard();
       } catch (err) { toast(err.message || 'Import failed', true); }
       e.target.value = '';
