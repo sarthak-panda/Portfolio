@@ -113,6 +113,13 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   ok(r.status === 200, 'draft can be published');
   list = (await (await fetch(`${BASE}/api/blogs`)).json()).posts;
   ok(list.some((p) => p.id === draft.id), 'published post appears publicly');
+  await fetch(`${BASE}/api/blogs`, { method: 'POST', headers: A, body: JSON.stringify({ title: 'Has image', content: `![x](${up.url})` }) });
+  const full = await (await fetch(`${BASE}/api/admin/export`, { headers: { Cookie: cookie } })).json();
+  ok(Object.keys(full.images).length === 1 && full.images[up.url.split('/').pop()], 'backup embeds the image a post references');
+  const imgName = up.url.split('/').pop();
+  fs.unlinkSync(path.join(dataDir, 'uploads', imgName));
+  r = await fetch(`${BASE}/api/admin/import`, { method: 'POST', headers: A, body: JSON.stringify(full) });
+  const rest = await r.json(); ok(rest.imagesRestored === 1 && fs.existsSync(path.join(dataDir, 'uploads', imgName)), 'import restores images from a full backup', JSON.stringify(rest));
   r = await fetch(`${BASE}/api/admin/import`, { method: 'POST', headers: A, body: JSON.stringify([{ id: 'restored-one', title: 'Restored', content: 'Body', createdAt: '2025-01-01T00:00:00Z' }, { id: 'bad id!', title: 'x', content: 'y' }, draft]) });
   const imp = await r.json(); ok(r.status === 200 && imp.valid === 2 && imp.added === 1, 'import restores a backup and skips invalid/duplicate posts', JSON.stringify(imp));
   r = await fetch(`${BASE}/api/admin/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[]' }); ok(r.status === 401, 'import requires auth');
@@ -120,7 +127,8 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
   // export
   r = await fetch(`${BASE}/api/admin/export`, { headers: { Cookie: cookie } });
-  ok(r.status === 200 && Array.isArray(await r.json()), 'export returns JSON backup');
+  const bk = await r.json(); ok(r.status === 200 && Array.isArray(bk.posts) && bk.images && typeof bk.images === 'object', 'export returns full backup (posts + images)');
+
 
   // logout invalidates server-side
   r = await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: A }); ok(r.status === 200, 'logout');

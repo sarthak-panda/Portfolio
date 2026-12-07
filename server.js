@@ -169,7 +169,7 @@ function normalizePostInput(body) {
   };
 }
 
-const pruneUploads = () => store.pruneImages(60 * 60 * 1000).catch(() => {});
+const pruneUploads = () => store.pruneImages(7 * 24 * 60 * 60 * 1000).catch(() => {});
 
 /* ==========================================================================
    HTTP helpers
@@ -718,12 +718,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (urlPath === '/api/admin/export' && method === 'GET') {
-      return sendJson(res, 200, await store.all(), { 'Content-Disposition': 'attachment; filename="blogs.json"' });
+      // Full backup: posts plus every image they reference, so one file restores everything.
+      const posts = await store.all();
+      const refText = posts.map((p) => `${p.coverImage || ''}\n${p.content || ''}`).join('\n');
+      const images = {};
+      for (const m of new Set(refText.match(/\/uploads\/[a-f0-9]{24}\.(?:png|jpg|webp|gif)/g) || [])) {
+        const name = m.slice('/uploads/'.length);
+        const buf = await store.getImage(name);
+        if (buf) images[name] = buf.toString('base64');
+      }
+      return sendJson(res, 200, { version: 2, exportedAt: new Date().toISOString(), posts, images }, { 'Content-Disposition': 'attachment; filename="blog-backup.json"' });
     }
 
     if (urlPath === '/api/admin/import' && method === 'POST') {
       let body;
-      try { body = JSON.parse((await readBody(req, 8 * 1024 * 1024)).toString('utf-8')); } catch { return sendJson(res, 400, { error: 'That file is not valid JSON.' }); }
+      try { body = JSON.parse((await readBody(req, 96 * 1024 * 1024)).toString('utf-8')); } catch { return sendJson(res, 400, { error: 'That file is not valid JSON.' }); }
       const list = Array.isArray(body) ? body : Array.isArray(body && body.posts) ? body.posts : null;
       if (!list) return sendJson(res, 400, { error: 'Expected the blogs.json backup (a list of posts).' });
       const clean = [];
@@ -734,7 +743,16 @@ const server = http.createServer(async (req, res) => {
         const ts = (x) => (Number.isNaN(new Date(x).getTime()) ? new Date().toISOString() : new Date(x).toISOString());
         clean.push({ id, ...parsed.value, createdAt: ts(raw.createdAt), updatedAt: ts(raw.updatedAt || raw.createdAt) });
       }
-      try { const added = await store.importMany(clean); return sendJson(res, 200, { received: list.length, valid: clean.length, added }); }
+      let imagesRestored = 0;
+      const imgs = body && !Array.isArray(body) && body.images && typeof body.images === 'object' ? body.images : {};
+      for (const [name, b64] of Object.entries(imgs)) {
+        const m = name.match(/^[a-f0-9]{24}\.(png|jpg|webp|gif)$/);
+        if (!m || typeof b64 !== 'string') continue;
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.length > MAX_UPLOAD_BYTES || sniffImage(buf) !== m[1]) continue;
+        try { await store.putImage(name, buf, Object.keys(IMAGE_TYPES).find((t) => IMAGE_TYPES[t] === m[1]) || 'image/png'); imagesRestored += 1; } catch { /* reported via count */ }
+      }
+      try { const added = await store.importMany(clean); return sendJson(res, 200, { received: list.length, valid: clean.length, added, imagesRestored }); }
       catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
     }
 
