@@ -73,6 +73,40 @@ The blog talks to a storage backend chosen by environment variables:
 
 **Restoring posts:** in the admin, **Import backup** accepts a `blogs.json` exported earlier (existing ids are skipped, so it is safe to repeat). If the blog shows no posts after enabling Supabase, check `/health`: `storage.error` shows what Supabase rejected (for example a wrong key or the SQL not having been run).
 
+## Discussions (comments under every article)
+
+Threaded, moderated reader discussions with GitHub identities, built into the existing Node server (still zero npm dependencies).
+
+**What readers get:** two-level threads (a reply to a reply stays in the thread and shows "replying to …"), Markdown with syntax-highlighted code blocks, tables and LaTeX, Write/Preview editor with shortcuts (Ctrl/Cmd+Enter, Ctrl+B/I/K), GitHub-style reactions (👍 ❤️ 🚀 👀 🎉), edit/delete own comments, permalinks, reports, and optional guest comments. The section lazy-loads near the end of the article; if it fails the article is unaffected.
+
+**Architecture:** Browser → this server → Supabase (PostgREST over HTTPS, service-role key server-side only). Code in `lib/discussions/`:
+
+| File | Role |
+| --- | --- |
+| `index.js` | HTTP routes, wiring, optional Turnstile |
+| `service.js` | every rule: validation, visibility, ownership, moderation |
+| `auth.js` | GitHub sign-in via Supabase Auth (PKCE, server-side exchange), signed member cookies |
+| `repo-supabase.js` / `repo-file.js` | storage (Supabase in production, a JSON file locally and in tests) |
+| `render.js` | server-side Markdown render + HTML allowlist check |
+| `ratelimit.js` | in-memory limits keyed by member id or a salted IP hash (raw IPs are never stored) |
+
+**Moderation:** `/admin` → **Comments**. Every new comment is pending unless it comes from you (published immediately) or from a member you marked *trusted* while *Auto-approve trusted* is on. Editing an approved comment sends the edit to review while readers keep seeing the approved text. Queues: Pending (incl. edits), Approved, Reported, Rejected, Deleted. You can reply as the author, pin, restore, delete forever, trust or block members, bulk-moderate, pause discussions site-wide, switch guest comments off, and set each post's discussion to Open, Closed (read-only) or Hidden (also in the post editor). When you are signed in to `/admin`, the article page lets you post as the author and approve/reject inline.
+
+### One-time setup
+
+1. **Database:** Supabase → SQL Editor → run `supabase/migrations/20261208000000_discussions.sql` (after `scripts/supabase.sql`). It is safe to re-run, never deletes data, enables RLS with no policies for the public keys, and grants `service_role` what it needs (this also fixes the earlier `42501 permission denied` on `public.posts`).
+2. **GitHub OAuth app:** GitHub → Settings → Developer settings → OAuth Apps → New. Homepage URL `https://www.panda-sarthak.com`; **Authorization callback URL `https://<project-ref>.supabase.co/auth/v1/callback`**. Copy the Client ID and generate a Client Secret.
+3. **Supabase → Authentication → Sign In / Providers → GitHub:** enable it and paste the Client ID and Secret. Supabase asks GitHub only for the default `user:email` scope (no repository access).
+4. **Supabase → Authentication → URL Configuration:** Site URL `https://www.panda-sarthak.com`; add Redirect URLs `https://www.panda-sarthak.com/auth/github/callback` (and `http://localhost:10000/auth/github/callback` for local testing).
+5. **Render:** nothing new is required (`SUPABASE_URL` and `SUPABASE_SERVICE_KEY` already exist). Recommended: `PUBLIC_SITE_URL=https://www.panda-sarthak.com`. Optional: `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (Cloudflare Turnstile for guests), `DISCUSSION_SESSION_SECRET`, `DISCUSSION_AUTHOR_NAME`. See `.env.example`.
+
+**Security notes:** identity always comes from the Supabase token exchange (never from the browser); the Supabase session is revoked immediately after reading the identity; member cookies are HMAC-signed, `HttpOnly`, `SameSite=Strict`, and revoked server-side on sign-out; every write needs a custom header plus same-origin check (CSRF); comment HTML is rendered on the server from escaped Markdown and checked against a tag/attribute allowlist; guest emails are never sent to browsers except to the admin; guests get a form timer, honeypot, link limit, optional Turnstile, per-IP-hash and global rate limits, and always go through moderation; reserved names and existing GitHub logins cannot be used by guests.
+
+### Tests
+
+- `npm test`: the existing suites plus 132 discussion API checks (file backend + a mock Supabase Auth that enforces PKCE).
+- `npm run test:db`: creates a throwaway PostgreSQL cluster shaped like Supabase (`anon`, `authenticated`, `service_role`, `auth` schema, no default grants), puts PostgREST in front, applies the migrations twice and checks constraints, triggers, RLS, grants and concurrency, then runs the same API suite against it. Needs PostgreSQL binaries (`PG_BIN`) and [PostgREST](https://github.com/PostgREST/postgrest/releases) (`POSTGREST_BIN`); it skips if they are missing.
+
 ## Resume PDF sync
 
 `.github/workflows/sync-resume.yml` builds `main.tex` from the `Sarthak_Panda_CV_LaTeX` repo and opens a PR that updates `public/Sarthak_Panda_CV.pdf` whenever the CV source commit changes. It runs every 6 hours and on demand (Actions tab > Sync resume PDF > Run workflow). Requires **Settings > Actions > General > Workflow permissions: Read and write** and **Allow GitHub Actions to create and approve pull requests**.
