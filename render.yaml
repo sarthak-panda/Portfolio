@@ -19,5 +19,10 @@ services:
       # Optional but recommended: 2FA (generate with `npm run totp-setup`)
       - key: ADMIN_TOTP_SECRET
         sync: false
+      # --- Durable blog storage (recommended on the free plan; see README "Blog storage") ---
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
       # Optional: mount a Render Persistent Disk at /var/data and set DATA_DIR=/var/data
       # Optional: add GITHUB_TOKEN for higher GitHub API rate limits

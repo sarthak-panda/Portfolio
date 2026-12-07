@@ -49,9 +49,27 @@ Open `http://localhost:10000`.
 1. Push the `sarthak-panda-portfolio` folder to a GitHub repository.
 2. In Render Dashboard, click **New + > Blueprint** (uses `render.yaml`) or **New + > Web Service** with **Runtime: Docker**.
 3. Set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` (and optionally `ADMIN_TOTP_SECRET`) in Render Environment Variables. Generate them with `npm run hash-password` / `npm run totp-setup`.
-4. **Persisting blog posts across redeploys:**
-   - **Paid / Disk plan:** Attach a Render Persistent Disk mounted at `/var/data` and set `DATA_DIR=/var/data`.
-   - **Free plan:** After writing or editing posts in the UI, use **Export backup** and commit the downloaded `blogs.json` into `data/blogs.json`; commit uploaded images into `data/uploads/` too. Without a disk, anything created in the UI is lost on restart.
+4. **Persisting blog posts across redeploys:** set up Supabase below (free, recommended), or attach a Render Persistent Disk at `/var/data` with `DATA_DIR=/var/data`. Without either, posts created in the UI live on Render's ephemeral disk and vanish on every deploy/restart.
 5. *(Optional)* Add `GITHUB_TOKEN` in Render to raise the GitHub API rate limit from 60 to 5,000 requests/hour.
 
 Thanks For Visiting!
+
+
+## Blog storage (durable, scalable)
+
+The blog talks to a storage backend chosen by environment variables:
+
+| Backend | When | Notes |
+| --- | --- | --- |
+| `file` | default | `data/blogs.json` + uploads folder. Fine locally, or on a host with a persistent disk (`DATA_DIR`). |
+| `supabase` | `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` set | Postgres table + Storage bucket over plain HTTPS (no npm dependencies). Survives redeploys, and images live in the bucket. |
+
+**Supabase setup (about 5 minutes, free tier):**
+1. Create a project at supabase.com.
+2. SQL Editor: paste and run `scripts/supabase.sql` (creates the `posts` table with row-level security on, and a public `blog-uploads` bucket).
+3. Project Settings > API: copy the **Project URL** and the **service_role** key. Add them to Render as `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`. Keep the key secret; it is only ever used server-side.
+4. Deploy. On first boot against an empty table, the posts in `data/blogs.json` / `seed/blogs.json` are imported automatically, so nothing is lost.
+
+**Reliability:** reads come from an in-memory index (refreshed in the background every minute, instantly after any edit), so a database blip does not take the blog down: the last good copy is served. Writes are never silently dropped; if storage is down the editor shows an error and your text stays on screen. `/health` always returns 200 (so the host does not restart the app over a DB blip) and includes a `storage` block with `ok`/`error`. Keep using **Export backup** in the admin for an offline copy; Supabase's own backups depend on your plan.
+
+**Speed / scale:** the post index lives in memory and is paged (`/api/blogs?limit=12&before=...&q=...&tag=...`), so cost per request does not grow with the number of posts; post bodies are fetched individually and cached. The first page of posts (or the opened post) is embedded in the HTML, responses are gzip-compressed, and hovering a card prefetches the post. On Render's free plan the service sleeps after ~15 minutes idle and the first request wakes it (30-60 s); point a free uptime pinger (for example UptimeRobot, every 5 minutes) at `/health`, or use a paid instance, to avoid that.
