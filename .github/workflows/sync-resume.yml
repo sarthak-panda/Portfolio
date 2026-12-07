@@ -1,0 +1,83 @@
+name: Sync resume PDF
+
+# Builds main.tex from the CV repo and keeps public/Sarthak_Panda_CV.pdf in step with it.
+# Runs every 6 hours, on demand (Actions tab > Sync resume PDF > Run workflow), or when the
+# CV repo sends a `cv-updated` repository_dispatch event. It only opens a PR when the CV
+# source commit has changed, so there is no noise from PDF timestamps.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [cv-updated]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-resume
+  cancel-in-progress: false
+
+env:
+  CV_REPO: sarthak-panda/Sarthak_Panda_CV_LaTeX
+  CV_FILE: main.tex
+  TARGET_PDF: public/Sarthak_Panda_CV.pdf
+  SHA_FILE: .github/cv-source-sha
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out portfolio
+        uses: actions/checkout@v4
+
+      - name: Check out CV source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.CV_REPO }}
+          path: cv
+
+      - name: Has the CV changed since the last sync?
+        id: changed
+        run: |
+          new_sha="$(git -C cv rev-parse HEAD)"
+          old_sha="$(cat "$SHA_FILE" 2>/dev/null || true)"
+          echo "sha=$new_sha" >> "$GITHUB_OUTPUT"
+          if [ "$new_sha" = "$old_sha" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Build PDF
+        if: steps.changed.outputs.changed == 'true'
+        uses: xu-cheng/latex-action@v3
+        with:
+          root_file: ${{ env.CV_FILE }}
+          working_directory: cv
+
+      - name: Check the PDF
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          pdf="cv/${CV_FILE%.tex}.pdf"
+          test -s "$pdf"
+          pages="$(python3 -c "import re,sys;print(len(re.findall(rb'/Type\s*/Page[^s]', open(sys.argv[1],'rb').read())))" "$pdf")"
+          echo "built $pdf with $pages page(s)"
+          test "$pages" -ge 1
+
+      - name: Open a PR with the new resume
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          short="$(echo '${{ steps.changed.outputs.sha }}' | cut -c1-7)"
+          branch="bot/resume-$short"
+          cp "cv/${CV_FILE%.tex}.pdf" "$TARGET_PDF"
+          echo '${{ steps.changed.outputs.sha }}' > "$SHA_FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "$TARGET_PDF" "$SHA_FILE"
+          git commit -m "Update resume PDF from CV repo @ $short"
+          git push --force origin "$branch"
+          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+            --title "Update resume PDF (CV @ $short)" \
+            --body "Built from \`$CV_REPO\` at \`${{ steps.changed.outputs.sha }}\`. Merge to publish the new PDF." \
+            || echo "A PR for this branch may already exist."
