@@ -813,7 +813,7 @@
         const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
         face.position.z = 0.002;
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW, color: brand, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-        halo.scale.setScalar(3.1); halo.position.z = -0.1;
+        halo.scale.setScalar(2.5); halo.position.z = -0.1;
         tile.add(body, face, halo);
 
         const m = frame(n);
@@ -936,7 +936,7 @@
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        const d = 12.8 / Math.min(1, camera.aspect * 1.05);
+        const d = (12.8 * 1.6) / Math.min(1, camera.aspect * 1.05);
         camera.position.set(0, 0, d);
         sway.position.y = 0.45;
       };

@@ -2162,7 +2162,12 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
 .connect-focus { background: rgba(var(--panel-rgb), 0.55); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 @media (max-width: 1000px) { .connect-stage, .connect-stage .connect-visual { min-height: 360px; } }
 
-/* ---- heatmap: fixed-size cells, scrollable, labels pinned ---- */
-.heatmap-wrapper { overflow-x: auto; }
-.heatmap-days { position: sticky; left: 0; z-index: 2; background: var(--surface-strong); padding-right: 4px; }
-.heatmap-months { position: relative; }
+/* ---- heatmap: fixed-size cells, scrollable; weekday labels sit outside the scroller ---- */
+.heatmap-frame { display: flex; align-items: flex-start; gap: 6px; }
+.heatmap-frame .heatmap-days { position: static; background: none; padding: 0; width: 30px; margin-top: calc(1.1em + 6px); }
+.heatmap-frame .heatmap-wrapper { flex: 1 1 auto; min-width: 0; --cell: 14px; }
+.heatmap-frame .heatmap-days { --cell: 14px; }
+.heatmap-frame .heatmap-months { margin-left: 0; }
+
+/* canvas extends past its box so the glow and popped tile fade out instead of being clipped */
+.connect-visual canvas { inset: -30% !important; width: 160% !important; height: 160% !important; pointer-events: none; }
