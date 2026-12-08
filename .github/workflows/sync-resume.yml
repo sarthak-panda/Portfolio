@@ -58,9 +58,17 @@ jobs:
         run: |
           pdf="cv/${CV_FILE%.tex}.pdf"
           test -s "$pdf"
-          pages="$(python3 -c "import re,sys;print(len(re.findall(rb'/Type\s*/Page[^s]', open(sys.argv[1],'rb').read())))" "$pdf")"
-          echo "built $pdf with $pages page(s)"
-          test "$pages" -ge 1
+          test "$(head -c 4 "$pdf")" = "%PDF"
+          # Page count from the PDF itself (modern PDFs keep page objects inside compressed streams,
+          # so grepping the raw bytes finds none). pdfinfo ships with the runner; fall back to size.
+          if command -v pdfinfo >/dev/null 2>&1; then
+            pages="$(pdfinfo "$pdf" | awk '/^Pages:/ {print $2}')"
+            echo "built $pdf with $pages page(s)"
+            test "${pages:-0}" -ge 1
+          else
+            echo "pdfinfo not available; built $pdf ($(wc -c < "$pdf") bytes)"
+            test "$(wc -c < "$pdf")" -gt 10000
+          fi
 
       - name: Open a PR with the new resume
         if: steps.changed.outputs.changed == 'true'
