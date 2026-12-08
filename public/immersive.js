@@ -751,7 +751,16 @@
       sway.add(globe);
       scene.add(sway);
 
-      const core = new THREE.Mesh(new THREE.SphereGeometry(R * 0.97, 48, 32), std(0x151c2c, { roughness: 0.65, metalness: 0.25 }));
+      // translucent glass shell: tiles on the far side show through it, with a soft fresnel rim
+      const coreMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { tint: { value: new THREE.Color(0x1b2640) }, body: { value: 0.3 }, rim: { value: 0.55 } },
+        vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'uniform vec3 tint; uniform float body; uniform float rim; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4); gl_FragColor = vec4(mix(tint, vec3(0.62,0.82,1.0), f * 0.6), body + rim * f); }',
+      });
+      const core = new THREE.Mesh(new THREE.SphereGeometry(R * 0.97, 48, 32), coreMat);
+      core.renderOrder = 2;
       globe.add(core);
 
       const roundedShape = (w, r) => {
@@ -943,7 +952,7 @@
       new ResizeObserver(fit).observe(canvas);
       fit();
 
-      const themeApply = () => core.material.color.setHex(isLight() ? 0x2a3550 : 0x151c2c);
+      const themeApply = () => { coreMat.uniforms.tint.value.setHex(isLight() ? 0x3a4a72 : 0x1b2640); coreMat.uniforms.body.value = isLight() ? 0.3 : 0.3; };
       themeApply();
       new MutationObserver(themeApply).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 

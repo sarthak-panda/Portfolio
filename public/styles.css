@@ -1780,6 +1780,7 @@ a {
   top: 0;
   height: 100vh;
   height: 100svh;
+  height: 100dvh; /* follows the visible area as mobile browser bars show/hide, so no blank strip appears */
   overflow: hidden;
   display: grid;
   grid-template-columns: max(24px, calc(50vw - 560px)) minmax(330px, 410px) minmax(0, 1fr);
