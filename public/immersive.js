@@ -305,7 +305,7 @@
       const v3 = new THREE.Vector3();
       const scrollToP = (tp) => {
         const r = stackSec.getBoundingClientRect();
-        const total = r.height - innerHeight;
+        const total = r.height - viewH();
         scrollTo({ top: scrollY + r.top + tp * total, behavior: reduced ? 'auto' : 'smooth' });
       };
 
@@ -371,15 +371,40 @@
         document.body.classList.toggle('bg-lite', entry.visible); // 2D background keeps moving, at half rate, while 3D plays
       }).observe(stackSec);
 
+      /* Mobile browsers that collapse their toolbars while scrolling can leave the layout viewport out of step with
+         what is actually visible (the pinned stack then sits too high with a blank strip below). Size the pinned
+         box from the *visual* viewport and nudge it to its top edge so it always fills what the person sees. */
+      const stickyEl = stackSec.querySelector('.stack-sticky');
+      const vv = window.visualViewport;
+      let stickyAdj = 0;
+      const viewH = () => (vv && Math.abs(vv.scale - 1) < 0.02 ? vv.height : window.innerHeight);
+      function fitSticky(pinned) {
+        if (!stickyEl) return;
+        if (innerWidth > 900 || !vv || Math.abs(vv.scale - 1) > 0.02) {
+          stackSec.style.removeProperty('--app-h');
+          if (stickyAdj) { stickyAdj = 0; stickyEl.style.transform = ''; }
+          return;
+        }
+        stackSec.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+        if (!pinned) { if (stickyAdj) { stickyAdj = 0; stickyEl.style.transform = ''; } return; }
+        const err = stickyEl.getBoundingClientRect().top - vv.offsetTop; // 0 when the box sits exactly at the visible top
+        if (Math.abs(err) > 1.5 && Math.abs(err) < 400) {
+          stickyAdj -= err * 0.6;
+          stickyEl.style.transform = `translate3d(0, ${stickyAdj.toFixed(1)}px, 0)`;
+        }
+      }
+      if (vv) { vv.addEventListener('resize', () => fitSticky(p > 0.001 && p < 0.999), { passive: true }); }
+
       function readProgress() {
         const r = stackSec.getBoundingClientRect();
-        const total = r.height - window.innerHeight;
+        const total = r.height - viewH();
         return total > 0 ? clamp01(-r.top / total) : 0;
       }
       p = pS = readProgress();
 
       function tick(t, dt) {
         p = readProgress();
+        fitSticky(p > 0.001 && p < 0.999);
         pS += (p - pS) * (reduced ? 1 : 1 - Math.exp(-dt * 7));
 
         const e = smooth(pS / 0.12);                                   // explode amount (finished after step 0)
@@ -945,7 +970,10 @@
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        const d = (12.8 * 1.6) / Math.min(1, camera.aspect * 1.05);
+        const host = canvas.parentElement;
+        const hw = host.clientWidth || w, hh = host.clientHeight || h;
+        const bleed = h / hh; // how much taller the canvas is than the box it sits in
+        const d = (12.8 * bleed) / Math.min(1, (hw / hh) * 1.05);
         camera.position.set(0, 0, d);
         sway.position.y = 0.45;
       };
