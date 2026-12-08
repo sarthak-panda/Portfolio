@@ -14,23 +14,54 @@
   if (!stackSec && !interests && !connect) return;
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const hasWebGL = (() => {
+  const root = document.documentElement;
+  /** Switches one scene (or all, with no argument) to its 2D fallback. */
+  const fail = (name, why) => {
+    if (name) root.classList.add(`fb-${name}`); else root.classList.add('no3d');
+    try { console.info(`[3d] using 2D fallback${name ? ` for ${name}` : ''}${why ? `: ${why}` : ''}`); } catch { /* ignore */ }
+  };
+
+  /* ?3d=off / ?3d=on applies to this page view only (nothing is remembered), so a visitor is never stuck in one mode.
+     An earlier build stored the choice; clear it so those browsers go back to automatic. */
+  const pref = (() => {
+    try { localStorage.removeItem('sp-3d'); } catch { /* ignore */ }
+    try {
+      const q = new URLSearchParams(location.search).get('3d');
+      return q === 'off' || q === 'on' ? q : null;
+    } catch { return null; }
+  })();
+
+  /** WebGL must exist, be hardware-backed and actually draw: a context that can be created but renders nothing is the failure seen on some Linux GPUs. */
+  function probeWebGL() {
+    if (pref === 'off') return 'turned off with ?3d=off';
     try {
       const c = document.createElement('canvas');
-      return !!(c.getContext('webgl2') || c.getContext('webgl'));
-    } catch { return false; }
-  })();
-  if (!hasWebGL) {
-    document.documentElement.classList.add('no3d');
-    return;
+      c.width = c.height = 16;
+      const opts = { failIfMajorPerformanceCaveat: pref !== 'on', alpha: false, antialias: false };
+      const gl = c.getContext('webgl2', opts) || c.getContext('webgl', opts);
+      if (!gl) return 'no usable WebGL context';
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+      if (pref !== 'on' && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) return `software renderer (${name})`;
+      gl.clearColor(1, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const px = new Uint8Array(4);
+      gl.readPixels(8, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (gl.isContextLost() || px[0] < 200 || px[1] > 60) return 'test draw did not render';
+      return '';
+    } catch (e) { return `probe threw (${e && e.message})`; }
   }
+  const probeIssue = probeWebGL();
+  if (probeIssue) { fail(null, probeIssue); return; }
 
   let started = false;
   const gate = new IntersectionObserver((entries) => {
     if (!started && entries.some((e) => e.isIntersecting)) {
       started = true;
       gate.disconnect();
-      import('/vendor/three/three.module.min.js').then(boot).catch(() => document.documentElement.classList.add('no3d'));
+      import('/vendor/three/three.module.min.js')
+        .then((THREE) => { try { boot(THREE); } catch (e) { fail(null, `boot failed: ${e && e.message}`); } })
+        .catch((e) => fail(null, `three.js failed to load: ${e && e.message}`));
     }
   }, { rootMargin: '900px 0px' });
   [stackSec, interests, connect].forEach((el) => el && gate.observe(el));
@@ -43,7 +74,26 @@
     const lerp = (a, b, k) => a + (b - a) * k;
     const rand = (() => { let s = 1337; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
-    const tickers = []; // { visible, tick(t, dt) }
+    const tickers = []; // { visible, tick(t, dt), name, renderer }
+
+    /** Watches a scene's renderer: context loss, or a canvas that never actually shows anything, switches that scene to 2D. */
+    function guard(name, renderer, entry) {
+      entry.name = name; entry.renderer = renderer; entry.frames = 0;
+      renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); entry.dead = true; fail(name, 'context lost'); });
+    }
+    /** Reads back a block of the canvas right after a render; fully transparent means nothing was drawn. */
+    function looksBlank(renderer) {
+      try {
+        const gl = renderer.getContext();
+        const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+        if (!W || !H) return null; // not laid out yet: no verdict
+        const w = Math.min(W, 320), h = Math.min(H, 240);
+        const buf = new Uint8Array(w * h * 4);
+        gl.readPixels(Math.floor((W - w) / 2), Math.floor((H - h) / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        for (let i = 3; i < buf.length; i += 4) if (buf[i] > 8) return false;
+        return true;
+      } catch { return false; }
+    }
     // Reduced motion: keep the ambient scenes alive (they are contained, decorative loops) but calmer.
     // Freezing them looked like a bug on Windows machines that have OS animation effects turned off.
     const TS = reduced ? 0.45 : 1;
@@ -92,7 +142,8 @@
     /* =====================================================================
        1. ISOMETRIC LAYERED STACK
        ===================================================================== */
-    if (stackSec) initStack();
+    const safe = (name, fn) => { try { fn(); } catch (e) { fail(name, e && e.message); } };
+    if (stackSec) safe('stack', initStack);
 
     function initStack() {
       const canvas = document.getElementById('stack-canvas');
@@ -365,6 +416,7 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureLabels(); measurePanel(); });
 
       const entry = { visible: true, tick };
+      guard('stack', renderer, entry);
       tickers.push(entry);
       new IntersectionObserver((e) => {
         entry.visible = e[0].isIntersecting;
@@ -520,6 +572,7 @@
           renderer.render(scene, camera);
         },
       };
+      guard('interests', renderer, entry);
       tickers.push(entry);
       new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }, { rootMargin: '80px' }).observe(card);
       card.classList.add('live');
@@ -527,7 +580,7 @@
 
     const cards = interests ? interests.querySelectorAll('.tech-card') : [];
     const builders = { cpu: buildCPU, cuda: buildCuda, net: buildNet, ai: buildAI };
-    cards.forEach((c) => { const b = builders[c.dataset.scene]; if (b) mini(c, b); });
+    cards.forEach((c) => { const b = builders[c.dataset.scene]; if (b) safe('interests', () => mini(c, b)); });
 
     /* ---------- Systems: CPU package with LGA pin field ---------- */
     function buildCPU(scene, camera) {
@@ -1025,11 +1078,12 @@
           if (!host.classList.contains('live')) host.classList.add('live');
         },
       };
+      guard('globe', renderer, entry);
       tickers.push(entry);
       new IntersectionObserver((e) => { entry.visible = e[0].isIntersecting; }, { rootMargin: '120px' }).observe(host);
     }
 
-    initGlobe();
+    if (connect) safe('globe', initGlobe);
 
     /* ---------- single shared render loop ---------- */
     const clock = new THREE.Clock();
@@ -1039,7 +1093,17 @@
       const now = clock.getElapsedTime();
       const dt = Math.min(now - prev, 0.1); prev = now;
       const t = now * TS;
-      for (const e of tickers) if (e.visible) e.tick(t, dt * TS);
+      for (const e of tickers) {
+        if (!e.visible || e.dead) continue;
+        try {
+          e.tick(t, dt * TS);
+          if (e.renderer && e.frames < 12 && ++e.frames === 12) {
+            const blank = looksBlank(e.renderer);
+            if (blank === null) e.frames = 11; // canvas not laid out yet: look again next frame
+            else if (blank) { e.dead = true; fail(e.name, 'nothing was drawn'); }
+          }
+        } catch (err) { e.dead = true; fail(e.name, err && err.message); }
+      }
     })();
   }
 })();

@@ -1986,14 +1986,6 @@ a {
 .tech-visual canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 0.7s ease; }
 .tech-card.live .tech-visual canvas { opacity: 1; }
 
-/* No WebGL: the panel still tells the whole story, so just show it as a plain list */
-.no3d .stack { height: auto; margin: 0; }
-.no3d .stack-sticky { position: static; height: auto; display: block; padding: 10px 0 30px; }
-.no3d .stack-stage, .no3d .stack-hint, .no3d .panel-rail, .no3d .panel-count { display: none; }
-.no3d .stack-panel { max-height: none; padding-left: 0; }
-.no3d .d-item { grid-template-rows: 1fr; }
-.no3d .d-body { grid-template-rows: 1fr; opacity: 1; }
-
 @media (max-width: 900px) {
   .stack { height: calc(100svh + 8 * 70svh); }
   .stack-sticky { grid-template-columns: 16px minmax(0, 1fr) 16px; grid-template-rows: 58svh minmax(0, 1fr); }
@@ -2069,7 +2061,6 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
   word-break: break-word;
 }
 .stats-pane { font-size: 0.7rem; gap: 3px; justify-content: flex-start; }
-.no3d .d-kicker { max-height: 1.4em; opacity: 1; }
 
 /* ---- polish: steady labels, mobile panel never clipped ---- */
 .lab-body i { max-height: 1.4em; opacity: 0; transition: opacity 0.3s ease; }
@@ -2151,7 +2142,6 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
 .contact-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .contact-txt b { font-size: 0.86rem; font-weight: 650; color: var(--text-strong); }
 .contact-txt i { font-style: normal; font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.no3d .connect-visual { display: none; }
 @media (max-width: 520px) { .contact-list { grid-template-columns: 1fr; } .connect-visual { min-height: 300px; } }
 @media (prefers-reduced-motion: reduce) { .heatmap-grid.animate .cell { animation: none; } }
 
@@ -2180,3 +2170,76 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
   .connect-stage { overflow-x: clip; }
   .connect-visual canvas { inset: -30% 0 !important; width: 100% !important; height: 160% !important; }
 }
+
+/* ==========================================================================
+   2D fallbacks: used when WebGL is missing, software-only, fails to draw, or is
+   switched off with ?3d=off. Each 3D piece has a hand-drawn SVG/CSS counterpart.
+   ========================================================================== */
+.fb-art { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+.fb-title { display: none; }
+.connect-stage .contact-list { position: absolute !important; width: 1px; height: 1px; margin: -1px !important; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- interests: animated SVG instead of canvas ---- */
+:is(html.no3d, html.fb-interests) .tech-visual canvas { display: none; }
+:is(html.no3d, html.fb-interests) .tech-visual .fb-art { display: block; }
+.tech-visual .fb-art { --fa: #38e2d8; --fb: #7c5cff; --fc: #ef4a62; --fd: #f2b84b; }
+@keyframes fbPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes fbWave { 0%, 100% { opacity: 0.25; transform: scale(0.86); } 45% { opacity: 1; transform: scale(1); } }
+@keyframes fbSweep { 0% { transform: translateX(-60px); } 100% { transform: translateX(420px); } }
+@keyframes fbDash { to { stroke-dashoffset: -20; } }
+@keyframes fbFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.fb-core { fill: var(--fa); animation: fbPulse 2.6s ease-in-out infinite; animation-delay: var(--d); }
+.fb-blk { fill: var(--fa); transform-box: fill-box; transform-origin: center; animation: fbWave 2.8s ease-in-out infinite; animation-delay: var(--d); }
+.fb-blk:nth-child(3n) { fill: #4ade80; }
+.fb-beam { fill: url(#none); fill: rgba(56, 226, 216, 0.16); animation: fbSweep 4.2s linear infinite; }
+.fb-link { stroke: #fff; stroke-opacity: 0.18; stroke-width: 1.6; }
+.fb-node { fill: var(--fb); stroke: #fff; stroke-opacity: 0.55; stroke-width: 1.5; animation: fbPulse 3s ease-in-out infinite; animation-delay: var(--d); }
+.fb-node.hub { fill: var(--fa); }
+.fb-pkt { fill: var(--fd); filter: drop-shadow(0 0 6px var(--fd)); }
+.fb-pkt.b { fill: var(--fc); filter: drop-shadow(0 0 6px var(--fc)); }
+.fb-path { fill: none; stroke: var(--fa); stroke-width: 2.6; stroke-linejoin: round; stroke-dasharray: 8 8; animation: fbDash 1.1s linear infinite; }
+.fb-check { fill: none; stroke: #4ade80; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; transform: translate(18px, -6px); }
+
+/* ---- stack: static isometric art + every detail shown as a readable list ---- */
+.fb-stack-art { color: var(--text-secondary); }
+.fb-slab { animation: fbFloat 6s ease-in-out infinite; animation-delay: var(--d); }
+.fb-lab { fill: currentColor; font: 650 15px var(--font-sans, system-ui); }
+.fb-cell { transform-box: fill-box; transform-origin: center; animation: fbWave 2.6s ease-in-out infinite; animation-delay: var(--d); }
+.fb-flow { animation: fbDash 1.2s linear infinite; }
+:is(html.no3d, html.fb-stack) .stack { height: auto; margin: 24px 0 36px; }
+:is(html.no3d, html.fb-stack) .stack-sticky { position: static; height: auto; display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 28px 40px; padding: 10px 0 30px; align-items: start; overflow: visible; }
+:is(html.no3d, html.fb-stack) .stack-stage { display: block; grid-column: 1; grid-row: 1; position: sticky; top: 96px; aspect-ratio: 500 / 440; }
+:is(html.no3d, html.fb-stack) .stack-stage .fb-art { display: block; position: absolute; }
+:is(html.no3d, html.fb-stack) .stack-canvas, :is(html.no3d, html.fb-stack) .stack-labels, :is(html.no3d, html.fb-stack) .stack-hint, :is(html.no3d, html.fb-stack) .panel-rail, :is(html.no3d, html.fb-stack) .panel-count { display: none; }
+:is(html.no3d, html.fb-stack) .stack-panel { grid-column: 2; grid-row: 1; max-height: none; padding-left: 0; }
+:is(html.no3d, html.fb-stack) .panel-list { gap: 10px; }
+:is(html.no3d, html.fb-stack) .d-item, :is(html.no3d, html.fb-stack) .d-item:not(.on) { grid-template-rows: 1fr; opacity: 1; background: rgba(var(--ink-rgb), 0.035); border: 1px solid var(--border); border-left: 3px solid var(--lc, var(--border-hover)); cursor: default; }
+:is(html.no3d, html.fb-stack) .d-item[data-layer="0"] { --lc: #2f7df6; }
+:is(html.no3d, html.fb-stack) .d-item[data-layer="1"] { --lc: #4768f5; }
+:is(html.no3d, html.fb-stack) .d-item[data-layer="2"] { --lc: #6556ee; }
+:is(html.no3d, html.fb-stack) .d-item[data-layer="3"] { --lc: #7a45e8; }
+:is(html.no3d, html.fb-stack) .d-item[data-layer="-1"] { --lc: var(--cyan); }
+:is(html.no3d, html.fb-stack) .d-body { grid-template-rows: 1fr; opacity: 1; }
+:is(html.no3d, html.fb-stack) .d-item:not(.on) .d-inner { padding: 7px 14px; }
+:is(html.no3d, html.fb-stack) .d-item .d-head h3, :is(html.no3d, html.fb-stack) .d-item.on .d-head h3 { font-size: 1.05rem; }
+:is(html.no3d, html.fb-stack) .d-kicker { max-height: 1.4em; opacity: 1; }
+:is(html.no3d, html.fb-stack) .d-head h3 { color: var(--text-strong); font-size: 1.05rem; }
+@media (max-width: 900px) {
+  :is(html.no3d, html.fb-stack) .stack { height: auto; }
+  :is(html.no3d, html.fb-stack) .stack-sticky { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; padding: 0 0 20px; }
+  :is(html.no3d, html.fb-stack) .stack-stage { grid-column: 1; grid-row: 1; position: relative; top: 0; max-width: 460px; margin: 0 auto; width: 100%; }
+  :is(html.no3d, html.fb-stack) .stack-panel { grid-column: 1; grid-row: 2; }
+}
+
+/* ---- globe: the contact list, shown as tiles ---- */
+:is(html.no3d, html.fb-globe) .connect-visual { display: none; }
+:is(html.no3d, html.fb-globe) .connect-stage { align-items: center; justify-content: center; min-height: 0; }
+:is(html.no3d, html.fb-globe) .connect-stage .contact-list { position: static !important; width: auto; height: auto; margin: 0 !important; overflow: visible; clip: auto; white-space: normal; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+:is(html.no3d, html.fb-globe) .fb-title { display: block; align-self: flex-start; margin: 0 0 14px; font-family: var(--font-mono); font-size: 0.74rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted); }
+:is(html.no3d, html.fb-globe) .connect-stage { flex-direction: column; align-items: stretch; justify-content: center; }
+:is(html.no3d, html.fb-globe) .contact { padding: 12px 14px; border-radius: 16px; background: rgba(var(--panel-rgb), 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+:is(html.no3d, html.fb-globe) .contact-ico { width: 40px; height: 40px; flex-basis: 40px; border-radius: 12px; box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.5); }
+:is(html.no3d, html.fb-globe) .contact-ico svg { width: 20px; height: 20px; }
+:is(html.no3d, html.fb-globe) .contact:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -16px rgba(56, 226, 216, 0.45); }
+@media (max-width: 520px) { :is(html.no3d, html.fb-globe) .connect-stage .contact-list { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .fb-core, .fb-blk, .fb-node, .fb-cell, .fb-slab, .fb-flow, .fb-path, .fb-beam { animation-duration: 6s; } }
