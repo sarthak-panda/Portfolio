@@ -7,7 +7,8 @@
     "start": "node server.js",
     "hash-password": "node scripts/hash-password.js",
     "totp-setup": "node scripts/totp-setup.js",
-    "test": "node scripts/test.js && node scripts/test-store.js"
+    "test": "node scripts/test.js && node scripts/test-store.js && node scripts/test-discussions.js",
+    "test:db": "node scripts/test-discussions-db.js"
   },
   "engines": {
     "node": ">=20.0.0"

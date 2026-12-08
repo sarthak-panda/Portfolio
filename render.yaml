@@ -24,5 +24,12 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      # --- Discussions (optional; GitHub sign-in uses the Supabase variables above) ---
+      - key: PUBLIC_SITE_URL
+        value: https://www.panda-sarthak.com
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
       # Optional: mount a Render Persistent Disk at /var/data and set DATA_DIR=/var/data
       # Optional: add GITHUB_TOKEN for higher GitHub API rate limits

@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { createStore } = require('./lib/store');
 const sec = require('./lib/security');
+const { createDiscussions } = require('./lib/discussions');
 
 /* ==========================================================================
    Configuration
@@ -47,6 +48,7 @@ const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY !== '0' : IS_PROD;
 
 const sessions = sec.createSessionStore({ idleMs: SESSION_IDLE_MS, absoluteMs: SESSION_ABSOLUTE_MS });
+const discussions = createDiscussions({ store, env: process.env, dataDir: DATA_DIR, trustProxy: TRUST_PROXY, ownerLogin: GITHUB_USER });
 const loginLimiter = sec.createLoginLimiter();
 
 const MIME_TYPES = {
@@ -78,13 +80,16 @@ let githubCache = { data: null, fetchedAt: 0 };
 /* ==========================================================================
    Security headers
    ========================================================================== */
+// Cloudflare Turnstile (optional guest-comment check) needs its script + iframe origin.
+const TURNSTILE = discussions.turnstile.enabled ? ' https://challenges.cloudflare.com' : '';
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  `script-src 'self'${TURNSTILE}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: https:",
   "connect-src 'self' https://api.github.com https://github-contributions-api.jogruber.de",
+  ...(TURNSTILE ? [`frame-src${TURNSTILE}`] : []),
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -165,6 +170,8 @@ function normalizePostInput(body) {
       readTime: String(body.readTime || '').trim().slice(0, 24) || estimateReadTime(content),
       coverImage: sanitizeImageUrl(body.coverImage),
       published: body.published !== false,
+      // comments: open | closed (read-only) | hidden. Omitted = keep the post's current setting.
+      ...(['open', 'closed', 'hidden'].includes(body.discussion) ? { discussion: body.discussion } : {}),
     },
   };
 }
@@ -247,8 +254,8 @@ const getSessionId = (req) => parseCookies(req)[SESSION_COOKIE] || '';
 const isAdmin = (req) => sessions.validate(getSessionId(req));
 
 /** CSRF defence in depth: custom header + same-origin check on every state-changing request. */
-function passesCsrf(req) {
-  if (req.headers['x-requested-with'] !== 'sp-admin') return false;
+function passesCsrf(req, expected = 'sp-admin') {
+  if (req.headers['x-requested-with'] !== expected) return false;
   const origin = req.headers.origin;
   if (origin) {
     try {
@@ -544,7 +551,9 @@ const LIST_PAGE_SIZE = 12;
 
 /** Filters / pages the in-memory index. Cheap enough to run per request even with thousands of posts. */
 async function queryPosts({ q = '', tag = '', limit = 0, before = '', includeDrafts = false }) {
-  let posts = (await store.summaries()).filter((p) => includeDrafts || isPublished(p));
+  const counts = await discussions.counts();
+  let posts = (await store.summaries()).filter((p) => includeDrafts || isPublished(p))
+    .map((p) => (counts && p.discussion !== 'hidden' ? { ...p, commentCount: counts.get(p.id) || 0 } : p));
   const tags = [...new Set(posts.flatMap((p) => p.tags || []))].sort((a, b) => a.localeCompare(b));
   const needle = q.trim().toLowerCase();
   if (tag) posts = posts.filter((p) => (p.tags || []).includes(tag));
@@ -565,7 +574,8 @@ async function servePostPage(req, res, postId) {
     if (postId) {
       post = await store.get(postId);
       if (!post || !isPublished(post)) return serveNotFoundPage(res);
-      boot = { post: { ...post, published: true } };
+      const counts = await discussions.counts();
+      boot = { post: { ...post, published: true, ...(counts && post.discussion !== 'hidden' ? { commentCount: counts.get(post.id) || 0 } : {}) } };
     } else {
       boot = await queryPosts({ limit: LIST_PAGE_SIZE });
     }
@@ -638,6 +648,8 @@ async function handleLogin(req, res) {
   return sendJson(res, 200, { authenticated: true }, { 'Set-Cookie': sessionCookie(sid, SESSION_ABSOLUTE_MS / 1000, req) });
 }
 
+const discussionCtx = { sendJson, passesCsrf, isAdmin, clientIp };
+
 const server = http.createServer(async (req, res) => {
   setSecurityHeaders(req, res);
   const urlPath = (req.url || '/').split('?')[0];
@@ -645,8 +657,8 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (urlPath === '/health' && method === 'GET') {
-      const storage = await store.health();
-      return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), storage }); // always 200 so the host does not restart us over a DB blip
+      const [storage, discussionStorage] = await Promise.all([store.health(), discussions.health()]);
+      return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), storage, discussions: { backend: discussions.storage, ...discussionStorage } }); // always 200 so the host does not restart us over a DB blip
     }
 
     if (urlPath === '/api/github' && method === 'GET') {
@@ -797,9 +809,13 @@ const server = http.createServer(async (req, res) => {
       let removed;
       try { removed = await store.remove(blogMatch[1]); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
       if (!removed) return sendJson(res, 404, { error: 'Post not found' });
+      discussions.onPostDeleted(blogMatch[1]); // Supabase cascades in the database; the file backend cleans up here
       pruneUploads();
       return sendJson(res, 200, { deleted: blogMatch[1] });
     }
+
+    /* ---------- Discussions (comments, reactions, GitHub sign-in, moderation) ---------- */
+    if (await discussions.handle(req, res, discussionCtx, urlPath, method)) return;
 
     /* ---------- Uploaded images ---------- */
     const uploadMatch = urlPath.match(/^\/uploads\/([a-f0-9]{24}\.(?:png|jpg|webp|gif))$/);
@@ -847,10 +863,12 @@ async function start() {
     }
   }
   await store.init();
+  await discussions.init();
   server.listen(PORT, HOST, () => {
     console.log(`Portfolio server running on http://${HOST}:${PORT} (GitHub: ${GITHUB_USER}, Blog storage: ${store.backend}${store.backend === 'file' ? `, ${DATA_DIR}${store.persistent ? '' : ' - EPHEMERAL unless a disk is mounted'}` : ''})`);
     if (!adminConfigured()) console.warn('Admin sign-in is DISABLED: set ADMIN_PASSWORD_HASH (and optionally ADMIN_USERNAME, ADMIN_TOTP_SECRET).');
     else console.log(`Admin sign-in enabled for "${ADMIN_USERNAME}"${ADMIN_TOTP_SECRET ? ' with 2FA' : ' (2FA not enabled)'}.`);
+    console.log(`Discussions: storage ${discussions.storage}, GitHub sign-in ${discussions.githubEnabled ? 'on' : 'off (needs SUPABASE_URL + SUPABASE_SERVICE_KEY)'}, Turnstile ${discussions.turnstile.enabled ? 'on' : 'off'}.`);
   });
 }
 

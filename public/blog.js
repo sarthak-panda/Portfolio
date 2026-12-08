@@ -7,6 +7,8 @@
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
   };
+  const commentIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>';
+  const commentsLabel = (n) => `${n} comment${n === 1 ? '' : 's'}`;
   const tagClass = (i) => ['tag-cyan', 'tag-crimson', 'tag-emerald', 'tag-slate'][i % 4];
   const tagsHtml = (tags) => (tags && tags.length
     ? `<div class="tags">${tags.map((t, i) => `<span class="tag ${tagClass(i)}">${escapeHtml(t)}</span>`).join('')}</div>` : '');
@@ -65,7 +67,7 @@
         <a class="card spotlight post-card fade-in" style="animation-delay:${Math.min(i, 8) * 40}ms" href="/blog/${encodeURIComponent(p.id)}" data-id="${escapeHtml(p.id)}">
           ${p.coverImage ? `<img class="post-cover" src="${escapeHtml(p.coverImage)}" alt="" loading="lazy" decoding="async" />` : ''}
           <div class="post-card-body">
-            <div class="post-meta"><span>${fmtDate(p.createdAt)}</span><span>&bull;</span><span>${escapeHtml(p.readTime || '')}</span></div>
+            <div class="post-meta"><span>${fmtDate(p.createdAt)}</span><span>&bull;</span><span>${escapeHtml(p.readTime || '')}</span>${p.commentCount ? `<span>&bull;</span><span class="cmt-count-link" aria-label="${commentsLabel(p.commentCount)}">${commentIcon}${p.commentCount}</span>` : ''}</div>
             <h2>${escapeHtml(p.title)}</h2>
             <p>${escapeHtml(p.summary || '')}</p>
             ${tagsHtml(p.tags)}
@@ -141,7 +143,7 @@
         <article class="article-col fade-in">
           <a class="back-link" href="/blog">&larr; All posts</a>
           <header class="article-head">
-            <div class="post-meta"><span>${fmtDate(post.createdAt)}</span><span>&bull;</span><span>${escapeHtml(post.readTime || '')}</span>${post.published === false ? '<span class="tag tag-crimson">Draft</span>' : ''}</div>
+            <div class="post-meta"><span>${fmtDate(post.createdAt)}</span><span>&bull;</span><span>${escapeHtml(post.readTime || '')}</span>${post.discussion !== 'hidden' && post.published !== false ? `<span>&bull;</span><a class="cmt-count-link" href="#discussion">${commentIcon}<span id="article-comment-count">${typeof post.commentCount === 'number' ? commentsLabel(post.commentCount) : 'Discussion'}</span></a>` : ''}${post.published === false ? '<span class="tag tag-crimson">Draft</span>' : ''}</div>
             <h1>${escapeHtml(post.title)}</h1>
             ${post.summary ? `<p class="article-lede">${escapeHtml(post.summary)}</p>` : ''}
             ${tagsHtml(post.tags)}
@@ -151,9 +153,19 @@
           </header>
           ${post.coverImage ? `<img class="article-cover" src="${escapeHtml(post.coverImage)}" alt="" />` : ''}
           <div class="prose" id="prose">${body}</div>
+          <section class="discuss" id="discussion"${post.discussion === 'hidden' || post.published === false ? ' hidden' : ''}></section>
         </article>
         <aside class="toc hidden" id="toc" aria-label="On this page"></aside>
       </div>`;
+
+    // reader discussion + code copy buttons (isolated: the article never depends on them)
+    try {
+      if (window.SPDiscussion) {
+        window.SPDiscussion.enhanceCode(document.getElementById('prose'));
+        const section = document.getElementById('discussion');
+        if (!section.hidden) window.SPDiscussion.mount(section, post);
+      }
+    } catch (e) { console.warn('discussion unavailable', e); }
 
     // copy link
     const copyBtn = document.getElementById('copy-link');
