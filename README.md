@@ -111,10 +111,6 @@ Threaded, moderated reader discussions with GitHub identities, built into the ex
 
 `.github/workflows/sync-resume.yml` builds `main.tex` from the `Sarthak_Panda_CV_LaTeX` repo and opens a PR that updates `public/Sarthak_Panda_CV.pdf` whenever the CV source commit changes. It runs every 6 hours and on demand (Actions tab > Sync resume PDF > Run workflow). Requires **Settings > Actions > General > Workflow permissions: Read and write** and **Allow GitHub Actions to create and approve pull requests**.
 
-## Thanks For Visiting!!!
-
-<img width="1200" height="676" alt="HFeCUuaXsAAKRiD" src="https://github.com/user-attachments/assets/570965f0-1532-4d0b-9183-8a503e577512" />
-
 ## 3D fallbacks
 
 The Three.js scenes (stack, interest cards, contact globe) only run when the browser can really draw with hardware WebGL. Otherwise each one has a 2D counterpart (isometric SVG stack plus a readable list of every role and project, animated SVG cards, and a tile grid of contact links). The switch happens when:
@@ -123,3 +119,7 @@ The Three.js scenes (stack, interest cards, contact globe) only run when the bro
 - `?3d=off` is in the URL. `?3d=on` forces 3D even on software renderers. Both apply to that page view only; nothing is remembered.
 
 The reason is logged to the console as `[3d] using 2D fallback...`.
+
+## Thanks For Visiting!!!
+
+<img width="1200" height="676" alt="HFeCUuaXsAAKRiD" src="https://github.com/user-attachments/assets/570965f0-1532-4d0b-9183-8a503e577512" />
