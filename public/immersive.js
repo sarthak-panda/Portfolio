@@ -21,13 +21,13 @@
     try { console.info(`[3d] using 2D fallback${name ? ` for ${name}` : ''}${why ? `: ${why}` : ''}`); } catch { /* ignore */ }
   };
 
-  /* Choose 3D or the 2D look. ?3d=off / ?3d=on is remembered, so a visitor (or you) can force either. */
+  /* ?3d=off / ?3d=on applies to this page view only (nothing is remembered), so a visitor is never stuck in one mode.
+     An earlier build stored the choice; clear it so those browsers go back to automatic. */
   const pref = (() => {
+    try { localStorage.removeItem('sp-3d'); } catch { /* ignore */ }
     try {
       const q = new URLSearchParams(location.search).get('3d');
-      if (q === 'off' || q === 'on') { localStorage.setItem('sp-3d', q); return q; }
-      if (q === 'auto') { localStorage.removeItem('sp-3d'); return null; }
-      return localStorage.getItem('sp-3d');
+      return q === 'off' || q === 'on' ? q : null;
     } catch { return null; }
   })();
 

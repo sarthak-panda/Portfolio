@@ -120,6 +120,6 @@ Threaded, moderated reader discussions with GitHub identities, built into the ex
 The Three.js scenes (stack, interest cards, contact globe) only run when the browser can really draw with hardware WebGL. Otherwise each one has a 2D counterpart (isometric SVG stack plus a readable list of every role and project, animated SVG cards, and a tile grid of contact links). The switch happens when:
 - WebGL is missing, software-only (SwiftShader, llvmpipe), or a one-pixel test draw does not render;
 - a scene throws, loses its GL context, or a few frames in its canvas is still completely blank;
-- `?3d=off` is in the URL. `?3d=on` forces 3D even on software renderers and `?3d=auto` returns to automatic (the choice is remembered in the browser).
+- `?3d=off` is in the URL. `?3d=on` forces 3D even on software renderers. Both apply to that page view only; nothing is remembered.
 
 The reason is logged to the console as `[3d] using 2D fallback...`.
