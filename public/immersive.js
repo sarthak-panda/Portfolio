@@ -305,7 +305,7 @@
       const v3 = new THREE.Vector3();
       const scrollToP = (tp) => {
         const r = stackSec.getBoundingClientRect();
-        const total = r.height - innerHeight;
+        const total = r.height - viewH();
         scrollTo({ top: scrollY + r.top + tp * total, behavior: reduced ? 'auto' : 'smooth' });
       };
 
@@ -371,15 +371,40 @@
         document.body.classList.toggle('bg-lite', entry.visible); // 2D background keeps moving, at half rate, while 3D plays
       }).observe(stackSec);
 
+      /* Mobile browsers that collapse their toolbars while scrolling can leave the layout viewport out of step with
+         what is actually visible (the pinned stack then sits too high with a blank strip below). Size the pinned
+         box from the *visual* viewport and nudge it to its top edge so it always fills what the person sees. */
+      const stickyEl = stackSec.querySelector('.stack-sticky');
+      const vv = window.visualViewport;
+      let stickyAdj = 0;
+      const viewH = () => (vv && Math.abs(vv.scale - 1) < 0.02 ? vv.height : window.innerHeight);
+      function fitSticky(pinned) {
+        if (!stickyEl) return;
+        if (innerWidth > 900 || !vv || Math.abs(vv.scale - 1) > 0.02) {
+          stackSec.style.removeProperty('--app-h');
+          if (stickyAdj) { stickyAdj = 0; stickyEl.style.transform = ''; }
+          return;
+        }
+        stackSec.style.setProperty('--app-h', `${Math.round(vv.height)}px`);
+        if (!pinned) { if (stickyAdj) { stickyAdj = 0; stickyEl.style.transform = ''; } return; }
+        const err = stickyEl.getBoundingClientRect().top - vv.offsetTop; // 0 when the box sits exactly at the visible top
+        if (Math.abs(err) > 1.5 && Math.abs(err) < 400) {
+          stickyAdj -= err * 0.6;
+          stickyEl.style.transform = `translate3d(0, ${stickyAdj.toFixed(1)}px, 0)`;
+        }
+      }
+      if (vv) { vv.addEventListener('resize', () => fitSticky(p > 0.001 && p < 0.999), { passive: true }); }
+
       function readProgress() {
         const r = stackSec.getBoundingClientRect();
-        const total = r.height - window.innerHeight;
+        const total = r.height - viewH();
         return total > 0 ? clamp01(-r.top / total) : 0;
       }
       p = pS = readProgress();
 
       function tick(t, dt) {
         p = readProgress();
+        fitSticky(p > 0.001 && p < 0.999);
         pS += (p - pS) * (reduced ? 1 : 1 - Math.exp(-dt * 7));
 
         const e = smooth(pS / 0.12);                                   // explode amount (finished after step 0)
@@ -751,7 +776,16 @@
       sway.add(globe);
       scene.add(sway);
 
-      const core = new THREE.Mesh(new THREE.SphereGeometry(R * 0.97, 48, 32), std(0x151c2c, { roughness: 0.65, metalness: 0.25 }));
+      // translucent glass shell: tiles on the far side show through it, with a soft fresnel rim
+      const coreMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { tint: { value: new THREE.Color(0x1b2640) }, body: { value: 0.3 }, rim: { value: 0.55 } },
+        vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+        fragmentShader: 'uniform vec3 tint; uniform float body; uniform float rim; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4); gl_FragColor = vec4(mix(tint, vec3(0.62,0.82,1.0), f * 0.6), body + rim * f); }',
+      });
+      const core = new THREE.Mesh(new THREE.SphereGeometry(R * 0.97, 48, 32), coreMat);
+      core.renderOrder = 2;
       globe.add(core);
 
       const roundedShape = (w, r) => {
@@ -936,14 +970,17 @@
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        const d = (12.8 * 1.6) / Math.min(1, camera.aspect * 1.05);
+        const host = canvas.parentElement;
+        const hw = host.clientWidth || w, hh = host.clientHeight || h;
+        const bleed = h / hh; // how much taller the canvas is than the box it sits in
+        const d = (12.8 * bleed) / Math.min(1, (hw / hh) * 1.05);
         camera.position.set(0, 0, d);
         sway.position.y = 0.45;
       };
       new ResizeObserver(fit).observe(canvas);
       fit();
 
-      const themeApply = () => core.material.color.setHex(isLight() ? 0x2a3550 : 0x151c2c);
+      const themeApply = () => { coreMat.uniforms.tint.value.setHex(isLight() ? 0x3a4a72 : 0x1b2640); coreMat.uniforms.body.value = isLight() ? 0.3 : 0.3; };
       themeApply();
       new MutationObserver(themeApply).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 

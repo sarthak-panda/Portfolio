@@ -123,10 +123,12 @@ html {
   -webkit-font-smoothing: antialiased;
 }
 
+html { overflow-x: clip; }
 body {
   min-height: 100vh;
   background-color: var(--bg);
   overflow-x: hidden;
+  overflow-x: clip;
   line-height: 1.5;
   position: relative;
 }
@@ -361,7 +363,7 @@ a {
 }
 
 .hero-title {
-  font-size: clamp(2.35rem, 4.7vw, 3.65rem);
+  font-size: clamp(1.85rem, 4.7vw, 3.65rem);
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: 1.06;
@@ -1780,6 +1782,8 @@ a {
   top: 0;
   height: 100vh;
   height: 100svh;
+  height: 100dvh; /* follows the visible area as mobile browser bars show/hide */
+  height: var(--app-h, 100dvh); /* set from the visual viewport by script on phones */
   overflow: hidden;
   display: grid;
   grid-template-columns: max(24px, calc(50vw - 560px)) minmax(330px, 410px) minmax(0, 1fr);
@@ -2171,3 +2175,8 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
 
 /* canvas extends past its box so the glow and popped tile fade out instead of being clipped */
 .connect-visual canvas { inset: -30% !important; width: 160% !important; height: 160% !important; pointer-events: none; }
+
+@media (max-width: 900px) {
+  .connect-stage { overflow-x: clip; }
+  .connect-visual canvas { inset: -30% 0 !important; width: 100% !important; height: 160% !important; }
+}
