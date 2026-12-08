@@ -1,9 +1,7 @@
 name: Sync resume PDF
 
 # Builds main.tex from the CV repo and keeps public/Sarthak_Panda_CV.pdf in step with it.
-# Runs every 6 hours, on demand (Actions tab > Sync resume PDF > Run workflow), or when the
-# CV repo sends a `cv-updated` repository_dispatch event. It only opens a PR when the CV
-# source commit has changed, so there is no noise from PDF timestamps.
+# Runs every 6 hours, on demand, or when the CV repo sends a cv-updated dispatch event.
 on:
   schedule:
     - cron: '17 */6 * * *'
@@ -56,18 +54,21 @@ jobs:
       - name: Check the PDF
         if: steps.changed.outputs.changed == 'true'
         run: |
+          set -euo pipefail
           pdf="cv/${CV_FILE%.tex}.pdf"
           test -s "$pdf"
-          test "$(head -c 4 "$pdf")" = "%PDF"
-          # Page count from the PDF itself (modern PDFs keep page objects inside compressed streams,
-          # so grepping the raw bytes finds none). pdfinfo ships with the runner; fall back to size.
+          test "$(head -c 5 "$pdf")" = "%PDF-"
+
+          # Modern PDFs can store page objects in compressed object streams. Do not
+          # count /Page tokens in raw bytes; use pdfinfo when available, otherwise
+          # validate the PDF trailer and rely on the successful LaTeX build.
           if command -v pdfinfo >/dev/null 2>&1; then
             pages="$(pdfinfo "$pdf" | awk '/^Pages:/ {print $2}')"
-            echo "built $pdf with $pages page(s)"
+            echo "Built $pdf with ${pages:-unknown} page(s)"
             test "${pages:-0}" -ge 1
           else
-            echo "pdfinfo not available; built $pdf ($(wc -c < "$pdf") bytes)"
-            test "$(wc -c < "$pdf")" -gt 10000
+            echo "pdfinfo unavailable; LaTeX produced a valid non-empty PDF ($(wc -c < "$pdf") bytes)"
+            grep -a -q '%%EOF' "$pdf"
           fi
 
       - name: Open a PR with the new resume
@@ -87,5 +88,5 @@ jobs:
           git push --force origin "$branch"
           gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
             --title "Update resume PDF (CV @ $short)" \
-            --body "Built from \`$CV_REPO\` at \`${{ steps.changed.outputs.sha }}\`. Merge to publish the new PDF." \
+            --body "Built from `$CV_REPO` at `${{ steps.changed.outputs.sha }}`. Merge to publish the new PDF." \
             || echo "A PR for this branch may already exist."
