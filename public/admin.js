@@ -195,6 +195,7 @@
   function barHtml(title, rightHtml, section) {
     const nav = section ? `<nav class="admin-nav" aria-label="Dashboard sections">
         <a href="#"${section === 'posts' ? ' aria-current="page"' : ''}>Posts</a>
+        <a href="#categories"${section === 'categories' ? ' aria-current="page"' : ''}>Categories</a>
         <a href="#comments"${section === 'comments' ? ' aria-current="page"' : ''}>Comments<span class="nav-badge" id="nav-pending" hidden></span></a>
       </nav>` : `<h1>${title}</h1>`;
     return `<div class="admin-bar"><div class="left"><a class="auth-logo" href="/" aria-label="Back to site" style="text-decoration:none">SP<span>.</span></a>${nav}</div><div class="right">${rightHtml}</div></div>`;
@@ -213,19 +214,66 @@
     window.onbeforeunload = null;
     app.innerHTML = `<div class="admin-shell">${barHtml('Posts', '')}<div class="blog-loading">Loading…</div></div>`;
     let posts;
-    try { posts = (await api('/api/admin/blogs')).posts; } catch (err) { return handleFatal(err); }
+    let catData = null;
+    try {
+      [posts, catData] = await Promise.all([api('/api/admin/blogs').then((r) => r.posts), api('/api/admin/categories').catch((e) => { if (e instanceof AuthError) throw e; return null; })]);
+    } catch (err) { return handleFatal(err); }
+    const catName = new Map(((catData && catData.categories) || []).map((c) => [c.id, c.name]));
+    const featured = posts.filter((p) => p.featured === true)
+      .sort((a, b) => (a.featuredOrder ?? 1e9) - (b.featuredOrder ?? 1e9) || new Date(b.createdAt) - new Date(a.createdAt));
 
-    const rows = posts.map((p) => `
+    const rows = posts.map((p) => {
+      const names = (p.categories || []).map((id) => catName.get(id)).filter(Boolean);
+      const isFeat = p.featured === true;
+      return `
       <div class="post-row" data-id="${escapeHtml(p.id)}">
         ${p.coverImage ? `<img class="post-thumb" src="${escapeHtml(p.coverImage)}" alt="" />` : '<div class="post-thumb"></div>'}
-        <div class="t"><strong>${escapeHtml(p.title)}</strong><span>${fmtDate(p.createdAt)} &bull; ${escapeHtml(p.readTime || '')}</span></div>
+        <div class="t"><strong>${escapeHtml(p.title)}</strong><span>${fmtDate(p.createdAt)} &bull; ${escapeHtml(p.readTime || '')}</span>
+          <span class="row-cats">${names.length ? escapeHtml(names.join(' · ')) : 'No category'}${names.length && p.categoriesAuto ? ' <em title="Matched from the post\'s tags. Saving the post in the editor makes this explicit.">(from tags)</em>' : ''}</span></div>
         <span class="status-chip ${p.published ? 'pub' : 'draft'}">${p.published ? 'Published' : 'Draft'}</span>
         <div class="row-actions">
+          <button class="icon-btn feat-btn${isFeat ? ' on' : ''}${isFeat && !p.published ? ' sched' : ''}" data-act="feature" aria-pressed="${isFeat}" title="${isFeat ? 'Remove from the featured section on /blog' : p.published ? 'Show in the featured section on /blog' : 'Feature in advance: shown once this draft is published'}">${isFeat ? (p.published ? '★ Featured' : '★ Scheduled') : '☆ Feature'}</button>
           <a class="icon-btn" href="/blog/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">View</a>
           <button class="icon-btn" data-act="edit">Edit</button>
           <button class="icon-btn danger" data-act="delete">Delete</button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
+
+    // Order is shared by published and draft picks, so a draft keeps its place until it goes live.
+    // The public carousel shows the first FEATURED_SLOTS *published* picks.
+    const FEATURED_SLOTS = 6;
+    let liveSeen = 0;
+    const featRows = featured.map((p) => {
+      const slot = liveSeen + 1;
+      if (p.published) liveSeen += 1;
+      let state;
+      if (p.published && slot <= FEATURED_SLOTS) state = `<span class="feat-state live">Live · slot ${slot}</span>`;
+      else if (p.published) state = '<span class="feat-state queued">Queued · carousel is full</span>';
+      else state = `<span class="feat-state sched" title="Drafts never appear publicly. When this is published it takes this place in the order.">Scheduled draft${slot <= FEATURED_SLOTS ? ` · goes live in slot ${slot}` : ''}</span>`;
+      return { p, state };
+    });
+    const nLive = Math.min(FEATURED_SLOTS, featured.filter((p) => p.published).length);
+    const nSched = featured.filter((p) => !p.published).length;
+    const featPanel = `
+        <section class="panel feat-panel" aria-labelledby="feat-h">
+          <div class="feat-head">
+            <h2 id="feat-h">Featured on /blog</h2>
+            <p>${featured.length
+              ? `${nLive} live${nSched ? ` · ${nSched} scheduled draft${nSched === 1 ? '' : 's'}` : ''}. The carousel shows the first ${FEATURED_SLOTS} published picks in this order; drafts keep their place and go live when published.`
+              : 'Nothing is featured, so /blog spotlights the newest posts automatically. Use “☆ Feature” on a post to pick it yourself (drafts can be featured in advance).'}</p>
+          </div>
+          ${featured.length ? `<ol class="feat-list">${featRows.map(({ p, state }, i) => `
+            <li data-id="${escapeHtml(p.id)}" class="${p.published ? '' : 'is-draft'}">
+              <span class="feat-n" aria-label="Position ${i + 1}">${i + 1}</span>
+              <span class="feat-t"><span class="feat-title">${escapeHtml(p.title)}</span>${state}</span>
+              <span class="row-actions">
+                <button class="icon-btn" data-feat="up" aria-label="Move ${escapeHtml(p.title)} up"${i === 0 ? ' disabled' : ''}>↑</button>
+                <button class="icon-btn" data-feat="down" aria-label="Move ${escapeHtml(p.title)} down"${i === featured.length - 1 ? ' disabled' : ''}>↓</button>
+                <button class="icon-btn danger" data-feat="remove">Remove</button>
+              </span>
+            </li>`).join('')}</ol>` : ''}
+        </section>`;
 
     app.innerHTML = `
       <div class="admin-shell">
@@ -236,6 +284,7 @@
           <input type="file" id="import-file" accept="application/json,.json" hidden />
           <button class="btn-primary" id="new">+ New post</button>
           <button class="btn-secondary" id="signout">Sign out</button>`, 'posts')}
+        ${featPanel}
         <div class="panel post-table">
           ${posts.length ? rows : '<div class="empty-panel"><strong>No posts yet</strong>Write your first article with Markdown and LaTeX.</div>'}
         </div>
@@ -279,6 +328,43 @@
         else toast(err.message || 'Import failed', true);
       }
     });
+    const reload = async () => { const y = window.scrollY; await showDashboard(); window.scrollTo(0, y); };
+    async function setFeatured(id, on) {
+      const p = posts.find((x) => x.id === id);
+      await api(`/api/admin/blogs/${encodeURIComponent(id)}/featured`, { method: 'PUT', json: { featured: on } }); // server appends new picks at the end
+      toast(on ? (p && !p.published ? 'Scheduled: it will be featured once published' : 'Featured on /blog') : 'Removed from featured');
+    }
+    /** Sends the full order. A partial failure is retried once (the request is idempotent); a stale list reloads. */
+    async function saveOrder(ids) {
+      for (let attempt = 0; ; attempt += 1) {
+        try { await api('/api/admin/featured/order', { method: 'PUT', json: { ids } }); toast('Order saved'); return; }
+        catch (err) {
+          if (err instanceof AuthError) throw err;
+          if (err.status === 409) { toast('The featured list changed elsewhere, so it was reloaded. Try again.', true); return; }
+          if (attempt === 0 && err.status === 503) { await new Promise((r) => setTimeout(r, 600)); continue; }
+          toast(err.data && err.data.partial ? 'Some positions could not be saved. The list below shows what was stored; try again.' : err.message, true);
+          return;
+        }
+      }
+    }
+    const featList = $('.feat-list');
+    if (featList) featList.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-feat]');
+      if (!b || b.disabled) return;
+      const id = b.closest('li').dataset.id;
+      try {
+        if (b.dataset.feat === 'remove') await setFeatured(id, false);
+        else {
+          const ids = featured.map((p) => p.id);
+          const i = ids.indexOf(id);
+          const j = b.dataset.feat === 'up' ? i - 1 : i + 1;
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+          featList.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+          await saveOrder(ids);
+        }
+        reload();
+      } catch (err) { handleFatal(err); }
+    });
     $('.post-table').addEventListener('click', onRowClick);
     function onRowClick(e) {
       const btn = e.target.closest('[data-act]');
@@ -286,6 +372,11 @@
       const row = btn.closest('.post-row');
       const id = row.dataset.id;
       if (btn.dataset.act === 'edit') { location.hash = `#edit/${encodeURIComponent(id)}`; return; }
+      if (btn.dataset.act === 'feature') {
+        btn.disabled = true;
+        setFeatured(id, btn.getAttribute('aria-pressed') !== 'true').then(reload).catch((err) => { btn.disabled = false; handleFatal(err); });
+        return;
+      }
       const title = $('strong', row).textContent;
       confirmDialog('Delete this post?', `“${title}” will be permanently removed.`, 'Delete').then(async (ok) => {
         if (!ok) return;
@@ -300,12 +391,14 @@
      ========================================================================== */
   async function showEditor(id) {
     window.onbeforeunload = null;
-    let post = { title: '', summary: '', tags: [], content: '', coverImage: '', published: true };
+    let post = { title: '', summary: '', tags: [], content: '', coverImage: '', published: true, categories: [], featured: false };
+    const catsP = api('/api/admin/categories').then((r) => r.categories).catch(() => null);
     if (id) {
       app.innerHTML = `<div class="admin-shell">${barHtml('Edit post', '')}<div class="blog-loading">Loading…</div></div>`;
       try { post = (await api(`/api/blogs/${encodeURIComponent(id)}`)).post; }
       catch (err) { if (err instanceof AuthError) return handleFatal(err); toast('Post not found', true); location.hash = ''; return; }
     }
+    const allCats = await catsP;
     document.title = `${id ? 'Edit' : 'New'} post | Dashboard`;
 
     app.innerHTML = `
@@ -328,6 +421,11 @@
                 <select class="input select" id="f-status"><option value="1">Published</option><option value="0">Draft (hidden)</option></select></div>
               <div class="field"><label for="f-discussion">Discussion</label>
                 <select class="input select" id="f-discussion"><option value="open">Open</option><option value="closed">Closed (read-only)</option><option value="hidden">Hidden</option></select></div>
+              <div class="field wide"><span class="field-label" id="f-cats-l">Categories</span>
+                <div class="cat-pick" id="f-cats" role="group" aria-labelledby="f-cats-l"></div>
+                <p class="help-line" id="f-cats-hint"></p></div>
+              <div class="field"><label for="f-featured">Featured on /blog</label>
+                <select class="input select" id="f-featured"><option value="0">No</option><option value="1">Yes (drafts: once published)</option></select></div>
               <div class="field wide"><label for="f-summary">Summary</label>
                 <input class="input" id="f-summary" maxlength="240" placeholder="One sentence shown on the blog card (optional)" /></div>
               <div class="field wide"><label>Cover image</label>
@@ -386,6 +484,21 @@
     const markDirty = () => {
       if (!dirty) { dirty = true; el.dirty.textContent = 'Unsaved changes'; window.onbeforeunload = () => 'You have unsaved changes.'; }
     };
+
+    $('#f-featured').value = post.featured === true ? '1' : '0';
+    $('#f-featured').addEventListener('change', () => markDirty());
+    const chosen = new Set(post.categories || []);
+    const catBox = $('#f-cats');
+    if (!allCats) {
+      catBox.innerHTML = '<span class="help-line">Categories could not be loaded. Saving keeps the post\'s current categories.</span>';
+    } else if (!allCats.length) {
+      catBox.innerHTML = '<span class="help-line">No categories yet. <a href="#categories" style="color:var(--cyan)">Create some</a> to group posts on /blog.</span>';
+    } else {
+      catBox.innerHTML = allCats.map((c) => `<label class="cat-opt"><input type="checkbox" value="${escapeHtml(c.id)}"${chosen.has(c.id) ? ' checked' : ''} /><span>${(window.SPBlogIcons && window.SPBlogIcons.category[c.icon]) || ''}${escapeHtml(c.name)}</span></label>`).join('');
+      catBox.addEventListener('change', markDirty);
+      if (post.categoriesAuto && chosen.size) $('#f-cats-hint').textContent = 'Pre-selected from this post\'s tags. Saving keeps exactly what is ticked here.';
+      else $('#f-cats-hint').textContent = 'A post can be in several categories. Tags stay separate and free-form.';
+    }
 
     /* ----- preview ----- */
     let pvTimer;
@@ -513,7 +626,8 @@
       const btn = $('#save');
       const label = btn.textContent;
       btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Saving…';
-      const payload = { title, content, summary: el.summary.value.trim(), tags: el.tags.value, coverImage: cover, published: el.status.value === '1', discussion: $('#f-discussion').value };
+      const payload = { title, content, summary: el.summary.value.trim(), tags: el.tags.value, coverImage: cover, published: el.status.value === '1', discussion: $('#f-discussion').value, featured: $('#f-featured').value === '1' };
+      if (allCats && allCats.length) payload.categories = [...$('#f-cats').querySelectorAll('input:checked')].map((i) => i.value);
       try {
         const res = currentId
           ? await api(`/api/blogs/${encodeURIComponent(currentId)}`, { method: 'PUT', json: payload })
@@ -556,6 +670,136 @@
 
     drawCover(); drawPreview();
     if (!id) el.title.focus();
+  }
+
+  /* ==========================================================================
+     Categories
+     ========================================================================== */
+  const catIconSvg = (k) => (window.SPBlogIcons && window.SPBlogIcons.category[k]) || '';
+
+  async function showCategories() {
+    document.title = 'Categories | Dashboard';
+    window.onbeforeunload = null;
+    app.innerHTML = `<div class="admin-shell">${barHtml('Categories', '', 'categories')}<div class="blog-loading">Loading…</div></div>`;
+    let data;
+    try { data = await api('/api/admin/categories'); } catch (err) { return handleFatal(err); }
+    const list = data.categories;
+
+    const rows = list.map((c, i) => `
+      <div class="cat-row" data-id="${escapeHtml(c.id)}">
+        <span class="cat-ico">${catIconSvg(c.icon)}</span>
+        <div class="t"><strong>${escapeHtml(c.name)}</strong>
+          <span>${escapeHtml(c.description || 'No description')}</span>
+          <span class="row-cats">${c.published} published${c.drafts ? ` · ${c.drafts} draft${c.drafts === 1 ? '' : 's'}` : ''}${c.published ? '' : ' · hidden on /blog until it has a published post'}${c.matchTags && c.matchTags.length ? ` · auto-matches tags: ${escapeHtml(c.matchTags.join(', '))}` : ''}</span></div>
+        <div class="row-actions">
+          <button class="icon-btn" data-act="up" aria-label="Move ${escapeHtml(c.name)} up"${i === 0 ? ' disabled' : ''}>↑</button>
+          <button class="icon-btn" data-act="down" aria-label="Move ${escapeHtml(c.name)} down"${i === list.length - 1 ? ' disabled' : ''}>↓</button>
+          <a class="icon-btn" href="/blog?category=${encodeURIComponent(c.id)}" target="_blank" rel="noopener">View</a>
+          <button class="icon-btn" data-act="edit">Edit</button>
+          <button class="icon-btn danger" data-act="delete">Delete</button>
+        </div>
+      </div>`).join('');
+
+    app.innerHTML = `
+      <div class="admin-shell">
+        ${barHtml('Categories', `
+          <a class="btn-secondary" href="/blog" target="_blank" rel="noopener">View blog</a>
+          <button class="btn-primary" id="new-cat"${data.available ? '' : ' disabled'}>+ New category</button>
+          <button class="btn-secondary" id="signout">Sign out</button>`, 'categories')}
+        ${data.available ? '' : `<div class="panel warn-panel" role="alert"><strong>Categories are read-only right now.</strong> The <code>blog_categories</code> table was not found in Supabase. Run <code>supabase/migrations/20261209000000_blog_categories.sql</code> in the Supabase SQL editor, then reload this page. Until then /blog uses the starter categories.</div>`}
+        ${data.orphans && data.orphans.posts ? `<div class="panel warn-panel soft" role="status"><strong>${data.orphans.posts} post${data.orphans.posts === 1 ? '' : 's'} still reference${data.orphans.posts === 1 ? 's' : ''} deleted categor${data.orphans.ids.length === 1 ? 'y' : 'ies'}</strong> (${escapeHtml(data.orphans.ids.join(', '))}). They are already ignored on /blog; cleaning up removes the stale ids and changes nothing else. <button class="icon-btn" id="reconcile">Clean up</button></div>` : ''}
+        <p class="help-line cat-intro">Categories are the editorial groupings shown under “Browse by category” on /blog. Assign them to posts in the post editor. <em>Auto-match tags</em> only apply to older posts that have never been given categories explicitly.</p>
+        <div class="panel post-table cat-table">
+          ${list.length ? rows : '<div class="empty-panel"><strong>No categories yet</strong>Create one to start grouping posts on /blog.</div>'}
+        </div>
+      </div>`;
+    $('#signout').addEventListener('click', signOut);
+    const rec = $('#reconcile');
+    if (rec) rec.addEventListener('click', async () => {
+      rec.disabled = true;
+      try { const r = await api('/api/admin/categories/reconcile', { method: 'POST' }); toast(`Cleaned up ${r.postsUpdated} post${r.postsUpdated === 1 ? '' : 's'}`); showCategories(); }
+      catch (err) { rec.disabled = false; handleFatal(err); }
+    });
+    $('#new-cat').addEventListener('click', () => categoryDialog(null, data.icons).then((ok) => ok && showCategories()));
+    $('.cat-table').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b || b.disabled) return;
+      const id = b.closest('.cat-row').dataset.id;
+      const cat = list.find((c) => c.id === id);
+      const act = b.dataset.act;
+      try {
+        if (act === 'edit') { if (await categoryDialog(cat, data.icons)) showCategories(); return; }
+        if (act === 'delete') {
+          const used = cat.published + cat.drafts;
+          if (!(await confirmDialog(`Delete “${cat.name}”?`, `${used ? `It is removed from ${used} post${used === 1 ? '' : 's'}; their content, tags and status are unchanged. ` : ''}This cannot be undone.`, 'Delete'))) return;
+          const r = await api(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          toast(r.cleanupPending ? r.warning : `Category deleted${r.postsUpdated ? ` and removed from ${r.postsUpdated} post${r.postsUpdated === 1 ? '' : 's'}` : ''}`, Boolean(r.cleanupPending));
+          showCategories(); return;
+        }
+        // reorder: renumber everything 1..n in the new order, saving only what changed
+        const ids = list.map((c) => c.id);
+        const i = ids.indexOf(id);
+        const j = act === 'up' ? i - 1 : i + 1;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        for (let k = 0; k < ids.length; k += 1) {
+          const c = list.find((x) => x.id === ids[k]);
+          if (c.order !== k + 1) await api(`/api/admin/categories/${encodeURIComponent(c.id)}`, { method: 'PUT', json: { order: k + 1 } });
+        }
+        toast('Order saved'); showCategories();
+      } catch (err) { handleFatal(err); }
+    });
+  }
+
+  /** Create / edit form in a modal dialog. Resolves true when something was saved. */
+  function categoryDialog(cat, icons) {
+    return new Promise((resolve) => {
+      const d = document.createElement('dialog');
+      d.className = 'confirm cat-dialog';
+      d.setAttribute('aria-labelledby', 'cat-dlg-h');
+      d.innerHTML = `<form method="dialog" novalidate>
+          <h3 id="cat-dlg-h">${cat ? 'Edit category' : 'New category'}</h3>
+          <div class="field"><label for="c-name">Name</label><input class="input" id="c-name" maxlength="40" required placeholder="e.g. Distributed Systems" /></div>
+          <div class="field"><label for="c-desc">Description <small>(optional)</small></label><input class="input" id="c-desc" maxlength="200" placeholder="One line shown on the category tile" /></div>
+          <fieldset class="field icon-pick"><legend>Icon <small>(optional)</small></legend>
+            <label class="icon-opt"><input type="radio" name="c-icon" value="" /><span title="No icon">—</span></label>
+            ${icons.map((k) => `<label class="icon-opt"><input type="radio" name="c-icon" value="${k}" /><span title="${k}">${catIconSvg(k)}<span class="sr-only">${k}</span></span></label>`).join('')}
+          </fieldset>
+          <div class="field"><label for="c-tags">Auto-match tags <small>(optional, comma separated)</small></label><input class="input" id="c-tags" placeholder="CUDA, GPU" />
+            <p class="help-line">Only used for posts that have never had categories set in the editor.</p></div>
+          <p class="cat-err" role="alert"></p>
+          <div class="row"><button type="button" class="btn-secondary btn-sm" value="cancel">Cancel</button><button type="submit" class="btn-primary btn-sm" value="save">${cat ? 'Save' : 'Create'}</button></div>
+        </form>`;
+      document.body.appendChild(d);
+      const f = d.querySelector('form');
+      d.querySelector('#c-name').value = cat ? cat.name : '';
+      d.querySelector('#c-desc').value = cat ? cat.description || '' : '';
+      d.querySelector('#c-tags').value = cat ? (cat.matchTags || []).join(', ') : '';
+      const radio = d.querySelector(`input[name="c-icon"][value="${cat && icons.includes(cat.icon) ? cat.icon : ''}"]`);
+      if (radio) radio.checked = true;
+      let saved = false;
+      d.querySelector('[value="cancel"]').addEventListener('click', () => d.close());
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = d.querySelector('.cat-err');
+        const name = d.querySelector('#c-name').value.trim();
+        if (!name) { err.textContent = 'Give the category a name.'; d.querySelector('#c-name').focus(); return; }
+        const body = { name, description: d.querySelector('#c-desc').value.trim(), icon: (d.querySelector('input[name="c-icon"]:checked') || {}).value || '', matchTags: d.querySelector('#c-tags').value };
+        const btn = d.querySelector('[type="submit"]');
+        btn.disabled = true;
+        try {
+          if (cat) await api(`/api/admin/categories/${encodeURIComponent(cat.id)}`, { method: 'PUT', json: body });
+          else await api('/api/admin/categories', { method: 'POST', json: body });
+          saved = true; toast(cat ? 'Category saved' : 'Category created'); d.close();
+        } catch (ex) {
+          btn.disabled = false;
+          if (ex instanceof AuthError) { d.close(); handleFatal(ex); return; }
+          err.textContent = ex.message;
+        }
+      });
+      d.addEventListener('close', () => { d.remove(); resolve(saved); });
+      d.showModal();
+      d.querySelector('#c-name').focus();
+    });
   }
 
   /* ==========================================================================
@@ -878,6 +1122,7 @@
   function route() {
     const h = decodeURIComponent(location.hash.replace(/^#/, ''));
     if (h === 'new') return showEditor(null);
+    if (h === 'categories') return showCategories();
     const cm = h.match(/^comments(?:\/(pending|approved|reported|rejected|deleted))?(?:\/([A-Za-z0-9_-]+))?$/);
     if (cm) return showComments(cm[1] || 'pending', cm[2] || '');
     const m = h.match(/^edit\/([A-Za-z0-9_-]+)$/);
