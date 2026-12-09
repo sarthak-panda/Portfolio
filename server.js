@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { createStore } = require('./lib/store');
+const { createStore, byNewest } = require('./lib/store');
+const { createCategories, resolvePostCategories, ID_RE: CATEGORY_ID_RE } = require('./lib/categories');
 const sec = require('./lib/security');
 const { createDiscussions } = require('./lib/discussions');
 
@@ -34,6 +35,13 @@ const store = createStore({
   supabaseUrl: process.env.SUPABASE_URL,
   supabaseKey: process.env.SUPABASE_SERVICE_KEY,
   bucket: process.env.SUPABASE_BUCKET,
+});
+
+const categories = createCategories({
+  dataDir: DATA_DIR,
+  seedFile: path.join(__dirname, 'seed', 'categories.json'),
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseKey: process.env.SUPABASE_SERVICE_KEY,
 });
 
 const SESSION_COOKIE = 'sp_session';
@@ -172,8 +180,30 @@ function normalizePostInput(body) {
       published: body.published !== false,
       // comments: open | closed (read-only) | hidden. Omitted = keep the post's current setting.
       ...(['open', 'closed', 'hidden'].includes(body.discussion) ? { discussion: body.discussion } : {}),
+      // Discovery fields. Each is only set when supplied, so older clients and old backups keep working.
+      ...(body.categories !== undefined ? { categories: sanitizeCategoryIds(body.categories) } : {}),
+      ...(typeof body.featured === 'boolean' ? { featured: body.featured } : {}),
+      ...(body.featuredOrder !== undefined ? { featuredOrder: sanitizeFeaturedOrder(body.featuredOrder) } : {}),
     },
   };
+}
+
+function sanitizeCategoryIds(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  return [...new Set(list.map((c) => String(c).trim()).filter((c) => CATEGORY_ID_RE.test(c)))].slice(0, 8);
+}
+
+function sanitizeFeaturedOrder(raw) {
+  if (raw === null || raw === '') return null;
+  const n = Math.round(Number(raw));
+  return Number.isFinite(n) && n >= 1 && n <= 999 ? n : null;
+}
+
+/** Drops category ids that are not in the registry (used on admin writes). */
+async function knownCategoryIds(ids) {
+  if (!Array.isArray(ids)) return ids;
+  const known = new Set((await categories.list()).map((c) => c.id));
+  return ids.filter((id) => known.has(id));
 }
 
 const pruneUploads = () => store.pruneImages(7 * 24 * 60 * 60 * 1000).catch(() => {});
@@ -581,21 +611,137 @@ function serveNotFoundPage(res) {
 const embedJson = (obj) => JSON.stringify(obj).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 const LIST_PAGE_SIZE = 12;
+const HOME_LATEST_SIZE = 6;
+const FEATURED_MAX = 6;
+
+/** Summaries (no bodies) with comment counts and resolved category ids, newest first. */
+async function indexedPosts({ includeDrafts = false } = {}) {
+  const [counts, registry, summaries] = await Promise.all([discussions.counts(), categories.list(), store.summaries()]);
+  const posts = summaries.filter((p) => includeDrafts || isPublished(p)).map((p) => {
+    const { ids, auto } = resolvePostCategories(p, registry);
+    const out = { ...p, categories: ids };
+    if (includeDrafts) out.categoriesAuto = auto;
+    if (counts && p.discussion !== 'hidden') out.commentCount = counts.get(p.id) || 0;
+    return out;
+  });
+  return { posts, registry };
+}
+
+/** Cursor = "<createdAt>~<id>" (older clients may send a bare ISO date, which still works). */
+function afterCursor(posts, before) {
+  const [iso, id] = String(before).split('~');
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return posts;
+  return posts.filter((p) => {
+    const pt = new Date(p.createdAt).getTime();
+    return pt < t || (id !== undefined && pt === t && p.id > id);
+  });
+}
 
 /** Filters / pages the in-memory index. Cheap enough to run per request even with thousands of posts. */
-async function queryPosts({ q = '', tag = '', limit = 0, before = '', includeDrafts = false }) {
-  const counts = await discussions.counts();
-  let posts = (await store.summaries()).filter((p) => includeDrafts || isPublished(p))
-    .map((p) => (counts && p.discussion !== 'hidden' ? { ...p, commentCount: counts.get(p.id) || 0 } : p));
+async function queryPosts({ q = '', tag = '', category = '', exclude = [], limit = 0, before = '', includeDrafts = false }) {
+  const { posts: all, registry } = await indexedPosts({ includeDrafts });
+  let posts = all;
   const tags = [...new Set(posts.flatMap((p) => p.tags || []))].sort((a, b) => a.localeCompare(b));
-  const needle = q.trim().toLowerCase();
   if (tag) posts = posts.filter((p) => (p.tags || []).includes(tag));
-  if (needle) posts = posts.filter((p) => `${p.title} ${p.summary} ${(p.tags || []).join(' ')}`.toLowerCase().includes(needle));
+  if (category) posts = posts.filter((p) => p.categories.includes(category));
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (terms.length) {
+    const names = new Map(registry.map((c) => [c.id, c.name]));
+    posts = posts.filter((p) => {
+      const hay = `${p.title} ${p.summary || ''} ${(p.tags || []).join(' ')} ${p.categories.map((id) => names.get(id)).join(' ')}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+  if (exclude.length) { const ex = new Set(exclude); posts = posts.filter((p) => !ex.has(p.id)); }
   const total = posts.length;
-  if (before) posts = posts.filter((p) => new Date(p.createdAt) < new Date(before));
+  if (before) posts = afterCursor(posts, before);
   let next = null;
-  if (limit > 0 && posts.length > limit) { posts = posts.slice(0, limit); next = posts[posts.length - 1].createdAt; }
+  if (limit > 0 && posts.length > limit) {
+    posts = posts.slice(0, limit);
+    const last = posts[posts.length - 1];
+    next = `${last.createdAt}~${last.id}`;
+  }
   return { posts, next, total, tags };
+}
+
+const readMinutes = (p) => { const m = String(p.readTime || '').match(/\d+/); return m ? Number(m[0]) : 0; };
+
+/**
+ * Optional editorial shelves. Each one only appears when enough real posts qualify, so the
+ * page grows new sections by itself as more is published (and never pads them).
+ */
+const SECTION_DEFS = [
+  {
+    id: 'deep-dives', title: 'Deep dives', description: 'Longer pieces worth setting time aside for.', min: 2, max: 8,
+    pick: (posts) => posts.filter((p) => readMinutes(p) >= 10),
+  },
+  {
+    id: 'recently-updated', title: 'Recently updated', description: 'Revised since they were first published.', min: 2, max: 6,
+    pick: (posts) => posts
+      .filter((p) => new Date(p.updatedAt) - new Date(p.createdAt) > 3 * 86400000)
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)),
+  },
+];
+const COLLECTION_MIN = 4; // a category gets its own shelf once it holds this many posts
+
+/** Everything the discovery page needs besides the paged lists: featured, categories, topics, shelves. */
+async function discover() {
+  const { posts, registry } = await indexedPosts();
+  const curated = posts.filter((p) => p.featured === true)
+    .sort((a, b) => (a.featuredOrder ?? 1e9) - (b.featuredOrder ?? 1e9) || byNewest(a, b));
+  let featured;
+  let featuredMode;
+  if (curated.length) {
+    featured = curated.slice(0, FEATURED_MAX);
+    featuredMode = 'curated';
+  } else {
+    // Nothing hand-picked: spotlight the newest writing, preferring posts that have a cover image.
+    const n = posts.length >= 9 ? 3 : posts.length >= 5 ? 2 : posts.length ? 1 : 0;
+    const pool = posts.slice(0, Math.max(n * 2, 4));
+    featured = [...pool.filter((p) => p.coverImage), ...pool.filter((p) => !p.coverImage)].slice(0, n).sort(byNewest);
+    featuredMode = 'auto';
+  }
+
+  const cats = registry.map((c) => ({
+    id: c.id, name: c.name, description: c.description || '', icon: c.icon || '',
+    count: posts.filter((p) => p.categories.includes(c.id)).length,
+  })).filter((c) => c.count > 0);
+
+  const tagCount = new Map();
+  for (const p of posts) for (const t of p.tags || []) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+  const tags = [...tagCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  const sections = [];
+  for (const def of SECTION_DEFS) {
+    const picked = def.pick(posts);
+    if (picked.length >= def.min) sections.push({ id: def.id, title: def.title, description: def.description, posts: picked.slice(0, def.max) });
+  }
+  const shelved = [];
+  for (const c of [...cats].sort((a, b) => b.count - a.count).filter((c) => c.count >= COLLECTION_MIN)) {
+    if (shelved.length >= 2) break;
+    const inCat = posts.filter((p) => p.categories.includes(c.id)).slice(0, 8);
+    // skip a collection that would mostly repeat one already shown (e.g. two categories that share the same posts)
+    if (shelved.some((prev) => inCat.filter((p) => prev.has(p.id)).length / inCat.length > 0.6)) continue;
+    shelved.push(new Set(inCat.map((p) => p.id)));
+    sections.push({ id: `category-${c.id}`, title: `More in ${c.name}`, description: c.description, category: c.id, posts: inCat });
+  }
+
+  return { total: posts.length, featured, featuredMode, categories: cats, tags, sections };
+}
+
+/** Initial data for the /blog discovery page: the discover payload plus the first page of Latest. */
+async function discoverBoot() {
+  const d = await discover();
+  const latest = await queryPosts({ limit: HOME_LATEST_SIZE, exclude: d.featured.map((p) => p.id) });
+  return { discover: d, latest: { posts: latest.posts, next: latest.next, total: latest.total } };
+}
+
+/** A full post with its resolved categories (and, for the admin, whether they were derived from tags). */
+async function withCategories(post, { admin = false } = {}) {
+  const registry = await categories.list();
+  const { ids, auto } = resolvePostCategories(post, registry);
+  return { ...post, categories: ids, ...(admin ? { categoriesAuto: auto } : {}), categoryNames: Object.fromEntries(registry.filter((c) => ids.includes(c.id)).map((c) => [c.id, c.name])) };
 }
 
 async function servePostPage(req, res, postId) {
@@ -608,9 +754,9 @@ async function servePostPage(req, res, postId) {
       post = await store.get(postId);
       if (!post || !isPublished(post)) return serveNotFoundPage(res);
       const counts = await discussions.counts();
-      boot = { post: { ...post, published: true, ...(counts && post.discussion !== 'hidden' ? { commentCount: counts.get(post.id) || 0 } : {}) } };
+      boot = { post: { ...(await withCategories(post)), published: true, ...(counts && post.discussion !== 'hidden' ? { commentCount: counts.get(post.id) || 0 } : {}) } };
     } else {
-      boot = await queryPosts({ limit: LIST_PAGE_SIZE });
+      boot = await discoverBoot();
     }
   } catch (e) {
     console.warn('[blog] page data unavailable:', e.message); // page still renders; client fetches
@@ -691,7 +837,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (urlPath === '/health' && method === 'GET') {
       const [storage, discussionStorage] = await Promise.all([store.health(), discussions.health()]);
-      return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), storage, discussions: { backend: discussions.storage, ...discussionStorage } }); // always 200 so the host does not restart us over a DB blip
+      return sendJson(res, 200, { status: 'ok', uptime: Math.round(process.uptime()), storage, categories: categories.health(), discussions: { backend: discussions.storage, ...discussionStorage } }); // always 200 so the host does not restart us over a DB blip
     }
 
     if (urlPath === '/api/github' && method === 'GET') {
@@ -732,9 +878,20 @@ const server = http.createServer(async (req, res) => {
     if (urlPath === '/api/blogs' && method === 'GET') {
       const sp = new URL(req.url, 'http://x').searchParams;
       const limit = Math.min(50, Math.max(0, parseInt(sp.get('limit') || '0', 10) || 0));
+      const exclude = String(sp.get('exclude') || '').split(',').filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)).slice(0, FEATURED_MAX * 2);
       try {
-        const result = await queryPosts({ q: sp.get('q') || '', tag: sp.get('tag') || '', limit, before: sp.get('before') || '' });
+        const result = await queryPosts({
+          q: String(sp.get('q') || '').slice(0, 120), tag: sp.get('tag') || '', category: sp.get('category') || '', exclude, limit, before: sp.get('before') || '',
+        });
         return sendJson(res, 200, result, { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' });
+      } catch {
+        return sendJson(res, 503, { error: 'Blog storage is temporarily unavailable' }, { 'Retry-After': '5' });
+      }
+    }
+
+    if (urlPath === '/api/blog/discover' && method === 'GET') {
+      try {
+        return sendJson(res, 200, await discover(), { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' });
       } catch {
         return sendJson(res, 503, { error: 'Blog storage is temporarily unavailable' }, { 'Retry-After': '5' });
       }
@@ -745,7 +902,8 @@ const server = http.createServer(async (req, res) => {
       let post;
       try { post = await store.get(blogMatch[1]); } catch { return sendJson(res, 503, { error: 'Blog storage is temporarily unavailable' }, { 'Retry-After': '5' }); }
       if (!post || (!isPublished(post) && !isAdmin(req))) return sendJson(res, 404, { error: 'Post not found' });
-      return sendJson(res, 200, { post: { ...post, published: isPublished(post) } }, isPublished(post) ? { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' } : {});
+      const admin = isAdmin(req);
+      return sendJson(res, 200, { post: { ...(await withCategories(post, { admin })), published: isPublished(post) } }, isPublished(post) && !admin ? { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=300' } : {});
     }
 
     /* ---------- Admin API (authenticated) ---------- */
@@ -762,6 +920,62 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { posts });
     }
 
+    /* ---------- Categories + featured (admin) ---------- */
+    if (urlPath === '/api/admin/categories' && method === 'GET') {
+      const [registry, { posts }] = await Promise.all([categories.list(), indexedPosts({ includeDrafts: true })]);
+      const list = registry.map((c) => {
+        const inCat = posts.filter((p) => p.categories.includes(c.id));
+        return { ...c, published: inCat.filter(isPublished).length, drafts: inCat.filter((p) => !isPublished(p)).length };
+      });
+      return sendJson(res, 200, { categories: list, icons: categories.ICONS, available: categories.available, backend: categories.backend });
+    }
+    if (urlPath === '/api/admin/categories' && method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
+      try { return sendJson(res, 201, { category: await categories.create(body) }); }
+      catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Could not save: storage unavailable.' }); }
+    }
+    const catMatch = urlPath.match(/^\/api\/admin\/categories\/([a-z0-9-]{1,40})$/);
+    if (catMatch && method === 'PUT') {
+      let body;
+      try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
+      try {
+        const category = await categories.update(catMatch[1], body);
+        return category ? sendJson(res, 200, { category }) : sendJson(res, 404, { error: 'Category not found' });
+      } catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Could not save: storage unavailable.' }); }
+    }
+    if (catMatch && method === 'DELETE') {
+      try {
+        // Posts keep the dangling id harmlessly (unknown ids are ignored everywhere) until they are next saved.
+        return (await categories.remove(catMatch[1])) ? sendJson(res, 200, { deleted: catMatch[1] }) : sendJson(res, 404, { error: 'Category not found' });
+      } catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Storage unavailable. Try again.' }); }
+    }
+    const featMatch = urlPath.match(/^\/api\/admin\/blogs\/([a-zA-Z0-9_-]+)\/featured$/);
+    if (featMatch && method === 'PUT') {
+      let body;
+      try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
+      let post;
+      try { post = await store.get(featMatch[1]); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
+      if (!post) return sendJson(res, 404, { error: 'Post not found' });
+      const featured = body.featured === true;
+      const next = { ...post, featured, featuredOrder: featured ? sanitizeFeaturedOrder(body.featuredOrder ?? post.featuredOrder ?? null) : null };
+      try { await store.update(next); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
+      return sendJson(res, 200, { id: post.id, featured: next.featured, featuredOrder: next.featuredOrder });
+    }
+    if (urlPath === '/api/admin/featured/order' && method === 'PUT') {
+      let body;
+      try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
+      const ids = Array.isArray(body.ids) ? body.ids.map(String).filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)).slice(0, 50) : [];
+      if (!ids.length) return sendJson(res, 400, { error: 'Send the featured post ids in order.' });
+      try {
+        for (let i = 0; i < ids.length; i += 1) {
+          const post = await store.get(ids[i]);
+          if (post && post.featured === true && post.featuredOrder !== i + 1) await store.update({ ...post, featuredOrder: i + 1 });
+        }
+      } catch { return sendJson(res, 503, { error: 'Storage unavailable. Some positions may not have been saved; try again.' }); }
+      return sendJson(res, 200, { ordered: ids.length });
+    }
+
     if (urlPath === '/api/admin/export' && method === 'GET') {
       // Full backup: posts plus every image they reference, so one file restores everything.
       const posts = await store.all();
@@ -772,7 +986,8 @@ const server = http.createServer(async (req, res) => {
         const buf = await store.getImage(name);
         if (buf) images[name] = buf.toString('base64');
       }
-      return sendJson(res, 200, { version: 2, exportedAt: new Date().toISOString(), posts, images }, { 'Content-Disposition': 'attachment; filename="blog-backup.json"' });
+      const cats = await categories.list();
+      return sendJson(res, 200, { version: 3, exportedAt: new Date().toISOString(), posts, categories: cats, images }, { 'Content-Disposition': 'attachment; filename="blog-backup.json"' });
     }
 
     if (urlPath === '/api/admin/import' && method === 'POST') {
@@ -788,6 +1003,12 @@ const server = http.createServer(async (req, res) => {
         const ts = (x) => (Number.isNaN(new Date(x).getTime()) ? new Date().toISOString() : new Date(x).toISOString());
         clean.push({ id, ...parsed.value, createdAt: ts(raw.createdAt), updatedAt: ts(raw.updatedAt || raw.createdAt) });
       }
+      // v3 backups carry the category registry; older backups simply have none.
+      let categoriesAdded = 0;
+      let categoriesError;
+      if (body && !Array.isArray(body) && Array.isArray(body.categories)) {
+        try { categoriesAdded = await categories.importMany(body.categories); } catch (e) { categoriesError = e.status ? e.message : 'Categories could not be restored (storage unavailable).'; }
+      }
       let imagesRestored = 0;
       const imgs = body && !Array.isArray(body) && body.images && typeof body.images === 'object' ? body.images : {};
       for (const [name, b64] of Object.entries(imgs)) {
@@ -797,7 +1018,7 @@ const server = http.createServer(async (req, res) => {
         if (buf.length > MAX_UPLOAD_BYTES || sniffImage(buf) !== m[1]) continue;
         try { await store.putImage(name, buf, Object.keys(IMAGE_TYPES).find((t) => IMAGE_TYPES[t] === m[1]) || 'image/png'); imagesRestored += 1; } catch { /* reported via count */ }
       }
-      try { const added = await store.importMany(clean); return sendJson(res, 200, { received: list.length, valid: clean.length, added, imagesRestored }); }
+      try { const added = await store.importMany(clean); return sendJson(res, 200, { received: list.length, valid: clean.length, added, imagesRestored, categoriesAdded, ...(categoriesError ? { categoriesError } : {}) }); }
       catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
     }
 
@@ -818,6 +1039,7 @@ const server = http.createServer(async (req, res) => {
       try { body = await readJsonBody(req); } catch (e) { return sendJson(res, e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400, { error: 'Could not read post' }); }
       const parsed = normalizePostInput(body);
       if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+      if (parsed.value.categories) parsed.value.categories = await knownCategoryIds(parsed.value.categories);
       const now = new Date().toISOString();
       const post = { id: slugify(parsed.value.title), ...parsed.value, createdAt: now, updatedAt: now };
       try { await store.create(post); } catch { return sendJson(res, 503, { error: 'Could not save: storage unavailable. Your text is still in the editor; try again.' }); }
@@ -832,6 +1054,7 @@ const server = http.createServer(async (req, res) => {
       let existing;
       try { existing = await store.get(blogMatch[1]); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
       if (!existing) return sendJson(res, 404, { error: 'Post not found' });
+      if (parsed.value.categories) parsed.value.categories = await knownCategoryIds(parsed.value.categories);
       const post = { ...existing, ...parsed.value, id: existing.id, updatedAt: new Date().toISOString() };
       try { await store.update(post); } catch { return sendJson(res, 503, { error: 'Could not save: storage unavailable. Your text is still in the editor; try again.' }); }
       pruneUploads();
@@ -896,6 +1119,7 @@ async function start() {
     }
   }
   await store.init();
+  await categories.init();
   await discussions.init();
   server.listen(PORT, HOST, () => {
     console.log(`Portfolio server running on http://${HOST}:${PORT} (GitHub: ${GITHUB_USER}, Blog storage: ${store.backend}${store.backend === 'file' ? `, ${DATA_DIR}${store.persistent ? '' : ' - EPHEMERAL unless a disk is mounted'}` : ''})`);

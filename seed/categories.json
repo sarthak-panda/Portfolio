@@ -1,0 +1,58 @@
+[
+  {
+    "id": "systems",
+    "name": "Systems",
+    "description": "Operating systems, schedulers, concurrency and the machinery underneath software.",
+    "icon": "chip",
+    "order": 1,
+    "matchTags": ["Systems", "Linux Kernel", "Operating Systems", "OS", "Concurrency"]
+  },
+  {
+    "id": "c-cpp",
+    "name": "C / C++",
+    "description": "Low-level code, memory, performance and the languages closest to the hardware.",
+    "icon": "code",
+    "order": 2,
+    "matchTags": ["C", "C++", "Cpp"]
+  },
+  {
+    "id": "linux-kernel",
+    "name": "Linux Kernel",
+    "description": "Scheduling classes, kernel modules and life inside the Linux kernel.",
+    "icon": "terminal",
+    "order": 3,
+    "matchTags": ["Linux Kernel", "Kernel"]
+  },
+  {
+    "id": "networking",
+    "name": "Networking",
+    "description": "Protocols, congestion control and moving bytes between machines.",
+    "icon": "network",
+    "order": 4,
+    "matchTags": ["Networking", "Networks", "TCP"]
+  },
+  {
+    "id": "hpc",
+    "name": "HPC",
+    "description": "Parallel computing, co-scheduling and squeezing performance out of clusters.",
+    "icon": "cluster",
+    "order": 5,
+    "matchTags": ["HPC", "MPI", "OpenMP", "Parallel Computing"]
+  },
+  {
+    "id": "ai-genai",
+    "name": "AI / GenAI",
+    "description": "LLM agents, evaluation, tooling and applied generative AI.",
+    "icon": "spark",
+    "order": 6,
+    "matchTags": ["GenAI", "AI", "LLM", "MCP", "Machine Learning", "ML"]
+  },
+  {
+    "id": "gpus-cuda",
+    "name": "GPUs & CUDA",
+    "description": "GPU architecture, CUDA kernels and accelerator programming.",
+    "icon": "gpu",
+    "order": 7,
+    "matchTags": ["CUDA", "GPU", "GPUs"]
+  }
+]
