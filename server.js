@@ -524,7 +524,40 @@ function sendFile(req, res, filePath, extraHeaders = {}) {
   });
 }
 
+/* Asset versioning: index.html is rewritten so every first-party script/style/three.js URL carries ?v=<hash of mtimes+sizes>.
+   Versioned URLs are cached for a year (immutable), so repeat visits and the preloader's warm-up cost no network at all. */
+const VERSIONED = ['theme-init.js', 'styles.css', 'common.js', 'app.js', 'immersive.js', 'preload.js', 'vendor/three/three.module.min.js'];
+let indexCache = null;
+function renderIndex() {
+  const sig = [];
+  for (const f of [...VERSIONED, 'index.html']) {
+    try { const st = fs.statSync(path.join(PUBLIC_DIR, f)); sig.push(`${f}:${st.size}:${Math.floor(st.mtimeMs)}`); } catch { sig.push(f); }
+  }
+  const key = sig.join('|');
+  if (indexCache && indexCache.key === key) return indexCache;
+  const v = crypto.createHash('sha1').update(key).digest('hex').slice(0, 10);
+  let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  for (const f of VERSIONED) {
+    const esc = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp(`((?:src|href)=")/?(${esc})(")`, 'g'), `$1/$2?v=${v}$3`);
+  }
+  indexCache = { key, v, html: Buffer.from(html), etag: `W/"i-${v}"` };
+  return indexCache;
+}
+
+function serveIndex(req, res) {
+  let page;
+  try { page = renderIndex(); } catch { return sendFile(req, res, path.join(PUBLIC_DIR, 'index.html')); }
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: page.etag };
+  if (req.headers['if-none-match'] === page.etag) { res.writeHead(304, headers); return res.end(); }
+  return sendBuffer(res, 200, headers, req.method === 'HEAD' ? Buffer.alloc(0) : page.html);
+}
+
 function serveStatic(req, res, urlPath) {
+  if (urlPath === '/' || urlPath === '/index.html') return serveIndex(req, res);
+  if (/[?&]v=[0-9a-f]{6,}/.test(req.url || '') && VERSIONED.includes(urlPath.replace(/^\//, ''))) {
+    return sendFile(req, res, path.resolve(PUBLIC_DIR, '.' + urlPath), { 'Cache-Control': 'public, max-age=31536000, immutable' });
+  }
   let cleanPath;
   try { cleanPath = decodeURIComponent(urlPath); } catch { cleanPath = '/'; }
   const target = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');

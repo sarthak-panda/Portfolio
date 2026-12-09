@@ -431,7 +431,7 @@ async function loadGitHubActivity() {
 
   let data = null;
   try {
-    const res = await fetch('/api/github');
+    const res = await (window.__pre && window.__pre.github || fetch('/api/github'));
     if (res.ok) data = await res.json();
   } catch {
     // Running statically without Node server
@@ -498,7 +498,7 @@ function initTelemetry() {
 
   async function loadLeetCode() {
     try {
-      const res = await fetch('/api/leetcode');
+      const res = await (window.__pre && window.__pre.leetcode || fetch('/api/leetcode'));
       if (!res.ok) throw new Error('bad status');
       const d = await res.json();
       if (!d.live) throw new Error('not live');

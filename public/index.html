@@ -20,9 +20,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <script src="theme-init.js"></script>
+  <script src="preload.js"></script>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="modulepreload" href="/vendor/three/three.module.min.js" />
+  <link rel="preload" href="profile.jpg" as="image" />
 </head>
 <body>
+  <div id="preloader" aria-hidden="true">
+    <div class="pl-core">
+      <svg class="pl-orbit" viewBox="0 0 120 120" fill="none">
+        <ellipse class="pl-ring r1" cx="60" cy="60" rx="52" ry="20" />
+        <ellipse class="pl-ring r2" cx="60" cy="60" rx="52" ry="20" />
+        <ellipse class="pl-ring r3" cx="60" cy="60" rx="52" ry="20" />
+        <circle class="pl-dot" cx="112" cy="60" r="3.2" />
+      </svg>
+      <span class="pl-sp">SP</span>
+    </div>
+    <div class="pl-bar"><i id="pl-fill"></i></div>
+    <div class="pl-label" id="pl-label">warming up scenes</div>
+  </div>
   <!-- Animated 3D Interactive Graph Background -->
   <canvas id="bg-graph" aria-hidden="true"></canvas>
   <div class="ambient-glow glow-crimson" aria-hidden="true"></div>
