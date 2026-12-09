@@ -290,3 +290,14 @@ dialog.cat-dialog { width: min(520px, 94vw); max-height: calc(100vh - 32px); ove
   .feat-list .row-actions { grid-column: 2; }
   .row-actions { flex-wrap: wrap; }
 }
+.feat-list li.is-draft { border-style: dashed; background: transparent; }
+.feat-list li.is-draft .feat-title { color: var(--text-secondary); }
+.feat-t { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.feat-state { font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600; padding: 2px 8px; border-radius: var(--radius-pill); white-space: nowrap; }
+.feat-state.live { color: var(--emerald); background: var(--emerald-soft); }
+.feat-state.queued { color: var(--text-muted); background: rgba(var(--ink-rgb), 0.07); }
+.feat-state.sched { color: var(--text-secondary); border: 1px dashed rgba(var(--ink-rgb), 0.3); }
+.feat-btn.sched { border-style: dashed; background: transparent; color: var(--text-secondary); }
+.warn-panel.soft { border-color: var(--border-hover); background: var(--cyan-soft); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.warn-panel.soft .icon-btn { margin-left: auto; }
+.warn-panel + .cat-intro { margin-top: 0; }

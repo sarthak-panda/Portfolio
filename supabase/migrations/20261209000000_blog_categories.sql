@@ -5,7 +5,12 @@
 -- Requires scripts/supabase.sql (posts) and 20261208000000_discussions.sql
 -- (app_migrations bookkeeping) to have been run first.
 --
--- Safe to run more than once: the table is create-if-missing, and the starter
+-- Also installs two small functions (blog_set_featured_order, blog_strip_categories)
+-- so that reordering featured posts and deleting a category update all affected
+-- posts in one transaction.
+--
+-- Safe to run more than once: the table is create-if-missing, functions are
+-- create-or-replace, and the starter
 -- categories are only inserted the first time this migration is recorded in
 -- app_migrations, so a re-run never recreates a category you deleted or
 -- overwrites one you edited. Nothing is dropped.
@@ -50,6 +55,62 @@ select v.id, v.name, v.description, v.icon, v.sort, v.match_tags::jsonb from (va
 ) as v(id, name, description, icon, sort, match_tags)
 where (select yes from _first_run)
 on conflict do nothing;
+
+-- -----------------------------------------------------------------------------
+-- Atomic batch operations on posts.meta, called by the server via PostgREST
+-- (POST /rest/v1/rpc/<name>). Each is a single UPDATE, so it applies to every
+-- matching post or to none. Neither touches content, tags or updated_at.
+-- -----------------------------------------------------------------------------
+
+-- Featured order: ids[1] gets featuredOrder 1, ids[2] gets 2, ... Only posts that
+-- are currently featured (published or draft) are changed. Returns rows changed.
+create or replace function public.blog_set_featured_order(ids text[])
+returns integer
+language sql
+security invoker
+set search_path = public
+as $$
+  with target as (
+    select o.id, o.ord::int as ord from unnest(ids) with ordinality as o(id, ord)
+  ), changed as (
+    update public.posts p
+       set meta = jsonb_set(p.meta, '{featuredOrder}', to_jsonb(t.ord))
+      from target t
+     where p.id = t.id
+       and p.meta -> 'featured' = 'true'::jsonb
+       and (p.meta -> 'featuredOrder') is distinct from to_jsonb(t.ord)
+    returning 1
+  )
+  select count(*)::int from changed;
+$$;
+
+-- Removes the given category ids from every post that lists them explicitly
+-- (order of the remaining ids is kept). Posts without an explicit list are not
+-- touched. Returns rows changed.
+create or replace function public.blog_strip_categories(remove text[])
+returns integer
+language sql
+security invoker
+set search_path = public
+as $$
+  with changed as (
+    update public.posts p
+       set meta = jsonb_set(p.meta, '{categories}', coalesce((
+             select jsonb_agg(e.value order by e.ord)
+               from jsonb_array_elements(p.meta -> 'categories') with ordinality as e(value, ord)
+              where not ((e.value #>> '{}') = any(remove))
+           ), '[]'::jsonb))
+     where jsonb_typeof(p.meta -> 'categories') = 'array'
+       and exists (select 1 from jsonb_array_elements_text(p.meta -> 'categories') c(v) where c.v = any(remove))
+    returning 1
+  )
+  select count(*)::int from changed;
+$$;
+
+revoke all on function public.blog_set_featured_order(text[]) from public, anon, authenticated;
+revoke all on function public.blog_strip_categories(text[]) from public, anon, authenticated;
+grant execute on function public.blog_set_featured_order(text[]) to service_role;
+grant execute on function public.blog_strip_categories(text[]) to service_role;
 
 insert into public.app_migrations (version) values ('20261209000000_blog_categories') on conflict (version) do nothing;
 

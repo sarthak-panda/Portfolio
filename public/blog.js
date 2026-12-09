@@ -392,6 +392,7 @@
         mode = 'home';
         bindHero();
       }
+      spyRail();
       rail.querySelectorAll('[data-tag]').forEach((b) => { const on = b.dataset.tag === st.tag; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
       // bring the active category / topic chip into view inside its horizontal strip
       main.querySelectorAll('.bx-cat-strip .on, .bx-topic-strip .on').forEach((chip) => {
@@ -423,6 +424,22 @@
         const top = root.querySelector('.bx-search').getBoundingClientRect().top + window.scrollY - 84;
         if (window.scrollY > top) window.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' });
       }
+    }
+
+    /* ----- rail: mark the section currently in view (home view only) ----- */
+    let spy = null;
+    function spyRail() {
+      if (spy) { spy.disconnect(); spy = null; }
+      const links = [...rail.querySelectorAll('[data-jump]')];
+      links.forEach((a) => a.removeAttribute('aria-current'));
+      if (mode !== 'home' || !('IntersectionObserver' in window) || getComputedStyle(rail).display === 'none') return;
+      const visible = new Map();
+      spy = new IntersectionObserver((entries) => {
+        entries.forEach((en) => visible.set(en.target.id, en.isIntersecting));
+        const current = links.map((a) => a.dataset.jump).find((id) => id !== 'bx-top' && visible.get(id)) || 'bx-top';
+        links.forEach((a) => (a.dataset.jump === current ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current')));
+      }, { rootMargin: '-90px 0px -55% 0px' });
+      links.forEach((a) => { const el = document.getElementById(a.dataset.jump); if (el && a.dataset.jump !== 'bx-top') spy.observe(el); });
     }
 
     /* ----- hero carousel ----- */

@@ -8,7 +8,7 @@
     "hash-password": "node scripts/hash-password.js",
     "totp-setup": "node scripts/totp-setup.js",
     "test": "node scripts/test.js && node scripts/test-store.js && node scripts/test-discovery.js && node scripts/test-discussions.js",
-    "test:db": "node scripts/test-discussions-db.js"
+    "test:db": "node scripts/test-discussions-db.js && node scripts/test-blog-db.js"
   },
   "engines": {
     "node": ">=20.0.0"

@@ -1,105 +1,152 @@
 'use strict';
-// Exercises the Supabase backend against an in-process mock of PostgREST + Storage.
-const http = require('node:http');
+// Exercises the Supabase backend (posts + category registry) against an in-process mock of PostgREST + Storage,
+// and the batch operations (featured order, category cleanup) on both backends, including interrupted writes.
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createStore } = require('../lib/store');
 const { createCategories } = require('../lib/categories');
+const { createMockPostgrest } = require('./lib/mock-postgrest');
 
 let pass = 0; let fail = 0;
-const ok = (c, m) => { if (c) { pass += 1; console.log('PASS ', m); } else { fail += 1; console.log('FAIL ', m); } };
+const ok = (c, m, extra = '') => { if (c) { pass += 1; console.log('PASS ', m); } else { fail += 1; console.log('FAIL ', m, extra); } };
+const SEED = path.join(__dirname, '..', 'seed', 'blogs.json');
+const CAT_SEED = path.join(__dirname, '..', 'seed', 'categories.json');
 
-const rows = new Map(); const files = new Map(); let down = false; let calls = 0;
-const catRows = new Map(); let catTable = false; // false = migration not applied yet
-const mock = http.createServer((req, res) => {
-  calls += 1;
-  const chunks = []; req.on('data', (c) => chunks.push(c));
-  req.on('end', () => {
-    const body = Buffer.concat(chunks); const u = new URL(req.url, 'http://x');
-    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
-    if (down) return send(503, { message: 'down' });
-    if (req.headers.apikey !== 'k' || req.headers.authorization) return send(401, {}); // key 'k' is not a JWT: must be apikey only
-    if (u.pathname === '/rest/v1/blog_categories') {
-      if (!catTable) return send(404, { code: 'PGRST205', message: "Could not find the table 'public.blog_categories'" });
-      const idEq = (u.searchParams.get('id') || '').replace(/^eq\./, '');
-      if (req.method === 'POST') { const out = []; for (const r of [].concat(JSON.parse(body))) if (!catRows.has(r.id)) { catRows.set(r.id, r); out.push(r); } return send(201, out); }
-      if (req.method === 'PATCH') { if (!catRows.has(idEq)) return send(200, []); catRows.set(idEq, { ...catRows.get(idEq), ...JSON.parse(body) }); return send(200, [catRows.get(idEq)]); }
-      if (req.method === 'DELETE') { const r = catRows.get(idEq); catRows.delete(idEq); return send(200, r ? [r] : []); }
-      return send(200, [...catRows.values()]);
-    }
-    if (u.pathname === '/rest/v1/posts') {
-      const idEq = (u.searchParams.get('id') || '').replace(/^eq\./, '');
-      if (req.method === 'POST') { for (const r of [].concat(JSON.parse(body))) if (!rows.has(r.id)) rows.set(r.id, r); return send(201); }
-      if (req.method === 'PATCH') { if (!rows.has(idEq)) return send(200, []); rows.set(idEq, { ...rows.get(idEq), ...JSON.parse(body) }); return send(200, [rows.get(idEq)]); }
-      if (req.method === 'DELETE') { const r = rows.get(idEq); rows.delete(idEq); return send(200, r ? [r] : []); }
-      let list = [...rows.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
-      if (idEq) list = list.filter((r) => r.id === idEq);
-      const lim = Number(u.searchParams.get('limit')); if (lim) list = list.slice(0, lim);
-      const rg = (req.headers.range || '').match(/^(\d+)-(\d+)$/); if (rg) list = list.slice(+rg[1], +rg[2] + 1);
-      const sel = u.searchParams.get('select') || '*';
-      if (sel !== '*') list = list.map((r) => Object.fromEntries(sel.split(',').map((k) => [k, r[k]])));
-      return send(200, list);
-    }
-    const put = u.pathname.match(/^\/storage\/v1\/object\/b\/(.+)$/);
-    if (put && req.method === 'POST') { files.set(put[1], body); return send(200, {}); }
-    if (u.pathname === '/storage/v1/object/list/b') return send(200, [...files.keys()].map((name) => ({ name, created_at: '2020-01-01T00:00:00Z' })));
-    if (u.pathname === '/storage/v1/object/b' && req.method === 'DELETE') { for (const n of JSON.parse(body).prefixes) files.delete(n); return send(200, []); }
-    return send(404, {});
-  });
-});
+const fx = (id, extra = {}) => ({ id, title: id, summary: 's', tags: ['a'], readTime: '1 min read', content: `body of ${id}`, published: true, createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:00:00Z', ...extra });
 
 (async () => {
-  await new Promise((r) => mock.listen(0, r));
-  const store = createStore({ supabaseUrl: `http://127.0.0.1:${mock.address().port}`, supabaseKey: 'k', bucket: 'b', seedFiles: [path.join(__dirname, '..', 'seed', 'blogs.json')] });
+  const mock = await createMockPostgrest({ key: 'k' });
+  const rows = mock.state.posts;
+  const store = createStore({ supabaseUrl: mock.url, supabaseKey: 'k', bucket: 'b', seedFiles: [SEED] });
   await store.init();
   ok(store.backend === 'supabase' && store.persistent, 'supabase backend selected');
   ok(rows.size === 2, 'empty table is seeded from committed posts');
   let list = await store.summaries();
   ok(list.length === 2 && !('content' in list[0]) && list[0].createdAt >= list[1].createdAt, 'index is summaries only, newest first');
 
-  const post = { id: 'p1', title: 'T', summary: 's', tags: ['a'], readTime: '1 min read', content: 'body', published: true, createdAt: '2027-01-01T00:00:00Z', updatedAt: '2027-01-01T00:00:00Z' };
+  const post = fx('p1', { title: 'T' });
   await store.create(post);
   ok((await store.summaries())[0].id === 'p1', 'create shows up immediately (cache invalidated)');
   const got = await store.get('p1');
-  ok(got.content === 'body' && got.tags[0] === 'a' && got.createdAt === post.createdAt, 'get round-trips every field');
-  const before = calls; await store.get('p1'); ok(calls === before, 'repeat reads served from cache');
+  ok(got.content === 'body of p1' && got.tags[0] === 'a' && got.createdAt === post.createdAt, 'get round-trips every field');
+  const before = mock.state.calls; await store.get('p1'); ok(mock.state.calls === before, 'repeat reads served from cache');
   await store.update({ ...post, title: 'T2' });
   ok((await store.get('p1')).title === 'T2', 'update works');
 
-  down = true;
+  mock.faults.down = true;
   ok((await store.get('p1')).title === 'T2', 'stale post served while backend is down');
   ok((await store.summaries()).length === 3, 'stale index served while backend is down');
   const h = await store.health(); ok(h.ok === false && h.error, 'health reports the outage');
   let threw = false; try { await store.create({ ...post, id: 'p2' }); } catch { threw = true; }
   ok(threw, 'writes fail loudly when backend is down (never silently dropped)');
-  down = false;
+  mock.faults.down = false;
   ok((await store.health()).ok === true, 'health recovers');
 
   await store.putImage('abc.png', Buffer.from('x'), 'image/png');
-  ok(files.has('abc.png'), 'image uploaded to storage bucket');
+  ok(mock.state.files.has('abc.png'), 'image uploaded to storage bucket');
   await store.pruneImages(0);
-  ok(!files.has('abc.png'), 'unreferenced image pruned');
-  ok(await store.importMany([{ ...post, id: 'p9' }, { ...post, id: 'p9' }]) === 2 && rows.has('p9'), 'importMany inserts and tolerates duplicates');
+  ok(!mock.state.files.has('abc.png'), 'unreferenced image pruned');
+  ok(await store.importMany([{ ...post, id: 'p9' }, { ...post, id: 'p9' }]) === 1 && rows.has('p9') && await store.importMany([{ ...post, id: 'p9' }]) === 0, 'importMany inserts, tolerates duplicates and reports only what it added');
   ok(await store.remove('p1') === true && await store.remove('p1') === false, 'delete works, second delete reports missing');
 
+  // ---- categories + featured live in meta (no schema change) ----
+  await store.create(fx('c1', { categories: ['hpc', 'systems'], featured: true, featuredOrder: 2 }));
+  ok(rows.get('c1').meta.categories.join() === 'hpc,systems' && rows.get('c1').meta.featured === true, 'categories / featured are stored in posts.meta');
+  const c1 = await store.get('c1');
+  ok(c1.categories.join() === 'hpc,systems' && c1.featuredOrder === 2, 'categories / featured round-trip through the Supabase backend');
+
+  // ---- featured order: atomic RPC ----
+  for (const id of ['f1', 'f2', 'f3']) await store.create(fx(id, { featured: true, featuredOrder: null }));
+  await store.create(fx('nf', { featured: false }));
+  let rpcBefore = mock.state.rpcCalls; let patchesBefore = mock.state.patches;
+  let r = await store.setFeaturedOrder(['f3', 'f1', 'f2', 'nf']);
+  ok(r.atomic && r.updated === 3 && mock.state.rpcCalls === rpcBefore + 1 && mock.state.patches === patchesBefore, 'featured order is one atomic RPC call');
+  ok(rows.get('f3').meta.featuredOrder === 1 && rows.get('f2').meta.featuredOrder === 3 && rows.get('nf').meta.featuredOrder === undefined, 'RPC sets positions and ignores non-featured posts');
+  mock.faults.failRpc = true;
+  threw = null; try { await store.setFeaturedOrder(['f1', 'f2', 'f3']); } catch (e) { threw = e; }
+  ok(threw && !threw.partial && rows.get('f3').meta.featuredOrder === 1, 'a failed RPC changes nothing (all-or-nothing)');
+  mock.faults.failRpc = false;
+
+  // ---- featured order: fallback when the SQL function is missing, interrupted midway ----
+  mock.faults.rpc = false;
+  mock.faults.failPatches = mock.state.patches + 1; // the first write succeeds, every later one fails
+  threw = null; try { await store.setFeaturedOrder(['f1', 'f2', 'f3']); } catch (e) { threw = e; }
+  ok(threw && threw.partial && threw.failed.join() === 'f2,f3' && threw.updated === 1, 'interrupted fallback reports exactly which posts failed', JSON.stringify(threw && { f: threw.failed, u: threw.updated }));
+  ok(rows.get('f1').meta.featuredOrder === 1 && rows.get('f2').meta.featuredOrder === 3, 'partial state is visible, not silently claimed as done');
+  const pub = (await store.summaries()).filter((p) => p.featured).map((p) => p.featuredOrder);
+  ok(pub.filter((n) => n === 1).length === 2, 'partial state only produces a tie (public sort still works, ties broken by date)');
+  mock.faults.failPatches = null;
+  r = await store.setFeaturedOrder(['f1', 'f2', 'f3']);
+  ok(!r.atomic && ['f1', 'f2', 'f3'].every((id, i) => rows.get(id).meta.featuredOrder === i + 1), 'retrying the same request converges on the intended order');
+  r = await store.setFeaturedOrder(['f1', 'f2', 'f3']);
+  ok(r.updated === 0, 'reapplying is a no-op (idempotent)');
+  // transient failure while the fallback runs: storage recovers mid-operation and the retries carry it through
+  mock.faults.failPatches = mock.state.patches;
+  const pending = store.setFeaturedOrder(['f3', 'f2', 'f1']);
+  setTimeout(() => { mock.faults.failPatches = null; }, 100);
+  r = await pending;
+  ok(['f3', 'f2', 'f1'].every((id, i) => rows.get(id).meta.featuredOrder === i + 1), 'fallback rides out a transient storage failure');
+
+  // ---- category cleanup (strip) ----
+  mock.faults.rpc = true;
+  await store.create(fx('s1', { categories: ['gone', 'keep'], tags: ['x', 'y'], updatedAt: '2027-02-02T00:00:00Z' }));
+  await store.create(fx('s2', { categories: ['gone'] }));
+  await store.create(fx('s3')); // legacy: no categories field
+  r = await store.stripCategories(['gone']);
+  const s1 = await store.get('s1');
+  ok(r.atomic && r.updated === 2, 'category cleanup is one atomic RPC');
+  ok(s1.categories.join() === 'keep' && s1.tags.join() === 'x,y' && s1.content === 'body of s1' && s1.updatedAt === '2027-02-02T00:00:00Z', 'cleanup keeps other categories, tags, content and updatedAt');
+  ok((await store.get('s2')).categories.length === 0 && !('categories' in (await store.get('s3'))), 'explicit lists become empty; legacy posts are untouched');
+  mock.faults.rpc = false;
+  await store.update({ ...(await store.get('s1')), categories: ['gone2', 'keep'] });
+  mock.faults.failPatches = mock.state.patches; // every write fails
+  threw = null; try { await store.stripCategories(['gone2']); } catch (e) { threw = e; }
+  ok(threw && threw.partial && threw.failed.join() === 's1', 'fallback cleanup reports failures');
+  mock.faults.failPatches = null;
+  r = await store.stripCategories(['gone2']);
+  ok(!r.atomic && r.updated === 1 && (await store.get('s1')).categories.join() === 'keep', 'fallback cleanup succeeds on retry');
+  mock.faults.rpc = true;
+
+  // ---- same batch operations on the file backend ----
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-store-'));
+  fs.writeFileSync(path.join(dir, 'blogs.json'), JSON.stringify([fx('a', { featured: true }), fx('b', { featured: true }), fx('c', { categories: ['x', 'y'], updatedAt: '2027-03-03T00:00:00Z' }), fx('d')]));
+  const fstore = createStore({ dataDir: dir, seedFiles: [] });
+  await fstore.init();
+  let writes = 0;
+  const realRename = fs.renameSync;
+  fs.renameSync = (...a) => { writes += 1; return realRename(...a); };
+  r = await fstore.setFeaturedOrder(['b', 'a', 'd']);
+  ok(r.atomic && r.updated === 2 && writes === 1, 'file backend: featured order is a single atomic file write');
+  r = await fstore.stripCategories(['x']);
+  const fc = await fstore.get('c');
+  ok(r.updated === 1 && writes === 2 && fc.categories.join() === 'y' && fc.updatedAt === '2027-03-03T00:00:00Z' && !('categories' in await fstore.get('d')), 'file backend: cleanup in one write, other fields untouched');
+  fs.renameSync = () => { throw new Error('disk full'); };
+  threw = false; try { await fstore.setFeaturedOrder(['a', 'b']); } catch { threw = true; }
+  fs.renameSync = realRename;
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'blogs.json'), 'utf-8'));
+  ok(threw && onDisk.find((p) => p.id === 'b').featuredOrder === 1 && onDisk.find((p) => p.id === 'a').featuredOrder === 2, 'file backend: a failed write leaves the previous order fully intact');
+  fs.rmSync(dir, { recursive: true, force: true });
+
   // ---- category registry on Supabase ----
-  const seedFile = path.join(__dirname, '..', 'seed', 'categories.json');
-  let cats = createCategories({ supabaseUrl: `http://127.0.0.1:${mock.address().port}`, supabaseKey: 'k', seedFile });
+  mock.faults.categoriesTable = false;
+  let cats = createCategories({ supabaseUrl: mock.url, supabaseKey: 'k', seedFile: CAT_SEED });
   await cats.init();
   ok(cats.backend === 'supabase' && !cats.available && (await cats.list()).length === 7, 'missing categories table: starter list served read-only');
   ok(cats.health().available === false && /blog_categories/.test(cats.health().error || ''), 'health explains the missing migration');
   let rejected = null; try { await cats.create({ name: 'X' }); } catch (e) { rejected = e; }
   ok(rejected && rejected.status === 503 && /migration|20261209/.test(rejected.message), 'writes are refused with a clear migration message');
 
-  catTable = true;
-  cats = createCategories({ supabaseUrl: `http://127.0.0.1:${mock.address().port}`, supabaseKey: 'k', seedFile });
+  mock.faults.categoriesTable = true;
+  cats = createCategories({ supabaseUrl: mock.url, supabaseKey: 'k', seedFile: CAT_SEED });
   await cats.init();
   ok(cats.available && (await cats.list()).length === 0, 'table present: registry comes from the database');
   const c = await cats.create({ name: 'GPUs & CUDA', icon: 'gpu', matchTags: 'CUDA, GPU' });
-  ok(c.id === 'gpus-and-cuda' && catRows.get(c.id).match_tags.length === 2 && catRows.get(c.id).sort === 1, 'create maps to snake_case columns');
+  ok(c.id === 'gpus-and-cuda' && mock.state.categories.get(c.id).match_tags.length === 2 && mock.state.categories.get(c.id).sort === 1, 'create maps to snake_case columns');
   ok((await cats.list())[0].name === 'GPUs & CUDA', 'created category is listed immediately');
   ok((await cats.update(c.id, { description: 'Kernels' })).description === 'Kernels', 'update');
   ok(await cats.importMany([{ id: 'hpc', name: 'HPC' }, { id: c.id, name: 'dup' }]) === 1, 'importMany skips existing ids');
   ok(await cats.remove('hpc') === true && await cats.remove('hpc') === false, 'remove');
 
   mock.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
-})();
+})().catch((e) => { console.error(e); process.exit(1); });

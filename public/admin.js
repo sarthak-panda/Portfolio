@@ -232,7 +232,7 @@
           <span class="row-cats">${names.length ? escapeHtml(names.join(' · ')) : 'No category'}${names.length && p.categoriesAuto ? ' <em title="Matched from the post\'s tags. Saving the post in the editor makes this explicit.">(from tags)</em>' : ''}</span></div>
         <span class="status-chip ${p.published ? 'pub' : 'draft'}">${p.published ? 'Published' : 'Draft'}</span>
         <div class="row-actions">
-          <button class="icon-btn feat-btn${isFeat ? ' on' : ''}" data-act="feature" aria-pressed="${isFeat}" title="${isFeat ? 'Remove from the featured section on /blog' : 'Show in the featured section on /blog'}">${isFeat ? '★ Featured' : '☆ Feature'}</button>
+          <button class="icon-btn feat-btn${isFeat ? ' on' : ''}${isFeat && !p.published ? ' sched' : ''}" data-act="feature" aria-pressed="${isFeat}" title="${isFeat ? 'Remove from the featured section on /blog' : p.published ? 'Show in the featured section on /blog' : 'Feature in advance: shown once this draft is published'}">${isFeat ? (p.published ? '★ Featured' : '★ Scheduled') : '☆ Feature'}</button>
           <a class="icon-btn" href="/blog/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">View</a>
           <button class="icon-btn" data-act="edit">Edit</button>
           <button class="icon-btn danger" data-act="delete">Delete</button>
@@ -240,16 +240,33 @@
       </div>`;
     }).join('');
 
+    // Order is shared by published and draft picks, so a draft keeps its place until it goes live.
+    // The public carousel shows the first FEATURED_SLOTS *published* picks.
+    const FEATURED_SLOTS = 6;
+    let liveSeen = 0;
+    const featRows = featured.map((p) => {
+      const slot = liveSeen + 1;
+      if (p.published) liveSeen += 1;
+      let state;
+      if (p.published && slot <= FEATURED_SLOTS) state = `<span class="feat-state live">Live · slot ${slot}</span>`;
+      else if (p.published) state = '<span class="feat-state queued">Queued · carousel is full</span>';
+      else state = `<span class="feat-state sched" title="Drafts never appear publicly. When this is published it takes this place in the order.">Scheduled draft${slot <= FEATURED_SLOTS ? ` · goes live in slot ${slot}` : ''}</span>`;
+      return { p, state };
+    });
+    const nLive = Math.min(FEATURED_SLOTS, featured.filter((p) => p.published).length);
+    const nSched = featured.filter((p) => !p.published).length;
     const featPanel = `
         <section class="panel feat-panel" aria-labelledby="feat-h">
           <div class="feat-head">
             <h2 id="feat-h">Featured on /blog</h2>
-            <p>${featured.length ? 'Shown in this order in the hero carousel (up to 6). Drafts stay hidden until published.' : 'Nothing is featured, so /blog spotlights the newest post automatically. Use “☆ Feature” on a post to pick it yourself.'}</p>
+            <p>${featured.length
+              ? `${nLive} live${nSched ? ` · ${nSched} scheduled draft${nSched === 1 ? '' : 's'}` : ''}. The carousel shows the first ${FEATURED_SLOTS} published picks in this order; drafts keep their place and go live when published.`
+              : 'Nothing is featured, so /blog spotlights the newest posts automatically. Use “☆ Feature” on a post to pick it yourself (drafts can be featured in advance).'}</p>
           </div>
-          ${featured.length ? `<ol class="feat-list">${featured.map((p, i) => `
-            <li data-id="${escapeHtml(p.id)}">
-              <span class="feat-n">${i + 1}</span>
-              <span class="feat-t">${escapeHtml(p.title)}${p.published ? '' : ' <span class="status-chip draft">Draft</span>'}${i >= 6 ? ' <span class="status-chip draft">Not shown (over 6)</span>' : ''}</span>
+          ${featured.length ? `<ol class="feat-list">${featRows.map(({ p, state }, i) => `
+            <li data-id="${escapeHtml(p.id)}" class="${p.published ? '' : 'is-draft'}">
+              <span class="feat-n" aria-label="Position ${i + 1}">${i + 1}</span>
+              <span class="feat-t"><span class="feat-title">${escapeHtml(p.title)}</span>${state}</span>
               <span class="row-actions">
                 <button class="icon-btn" data-feat="up" aria-label="Move ${escapeHtml(p.title)} up"${i === 0 ? ' disabled' : ''}>↑</button>
                 <button class="icon-btn" data-feat="down" aria-label="Move ${escapeHtml(p.title)} down"${i === featured.length - 1 ? ' disabled' : ''}>↓</button>
@@ -313,8 +330,22 @@
     });
     const reload = async () => { const y = window.scrollY; await showDashboard(); window.scrollTo(0, y); };
     async function setFeatured(id, on) {
-      await api(`/api/admin/blogs/${encodeURIComponent(id)}/featured`, { method: 'PUT', json: { featured: on, featuredOrder: on ? featured.length + 1 : null } });
-      toast(on ? 'Featured on /blog' : 'Removed from featured');
+      const p = posts.find((x) => x.id === id);
+      await api(`/api/admin/blogs/${encodeURIComponent(id)}/featured`, { method: 'PUT', json: { featured: on } }); // server appends new picks at the end
+      toast(on ? (p && !p.published ? 'Scheduled: it will be featured once published' : 'Featured on /blog') : 'Removed from featured');
+    }
+    /** Sends the full order. A partial failure is retried once (the request is idempotent); a stale list reloads. */
+    async function saveOrder(ids) {
+      for (let attempt = 0; ; attempt += 1) {
+        try { await api('/api/admin/featured/order', { method: 'PUT', json: { ids } }); toast('Order saved'); return; }
+        catch (err) {
+          if (err instanceof AuthError) throw err;
+          if (err.status === 409) { toast('The featured list changed elsewhere, so it was reloaded. Try again.', true); return; }
+          if (attempt === 0 && err.status === 503) { await new Promise((r) => setTimeout(r, 600)); continue; }
+          toast(err.data && err.data.partial ? 'Some positions could not be saved. The list below shows what was stored; try again.' : err.message, true);
+          return;
+        }
+      }
     }
     const featList = $('.feat-list');
     if (featList) featList.addEventListener('click', async (e) => {
@@ -328,8 +359,8 @@
           const i = ids.indexOf(id);
           const j = b.dataset.feat === 'up' ? i - 1 : i + 1;
           [ids[i], ids[j]] = [ids[j], ids[i]];
-          await api('/api/admin/featured/order', { method: 'PUT', json: { ids } });
-          toast('Order saved');
+          featList.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+          await saveOrder(ids);
         }
         reload();
       } catch (err) { handleFatal(err); }
@@ -394,7 +425,7 @@
                 <div class="cat-pick" id="f-cats" role="group" aria-labelledby="f-cats-l"></div>
                 <p class="help-line" id="f-cats-hint"></p></div>
               <div class="field"><label for="f-featured">Featured on /blog</label>
-                <select class="input select" id="f-featured"><option value="0">No</option><option value="1">Yes, show in the hero</option></select></div>
+                <select class="input select" id="f-featured"><option value="0">No</option><option value="1">Yes (drafts: once published)</option></select></div>
               <div class="field wide"><label for="f-summary">Summary</label>
                 <input class="input" id="f-summary" maxlength="240" placeholder="One sentence shown on the blog card (optional)" /></div>
               <div class="field wide"><label>Cover image</label>
@@ -676,12 +707,19 @@
           <button class="btn-primary" id="new-cat"${data.available ? '' : ' disabled'}>+ New category</button>
           <button class="btn-secondary" id="signout">Sign out</button>`, 'categories')}
         ${data.available ? '' : `<div class="panel warn-panel" role="alert"><strong>Categories are read-only right now.</strong> The <code>blog_categories</code> table was not found in Supabase. Run <code>supabase/migrations/20261209000000_blog_categories.sql</code> in the Supabase SQL editor, then reload this page. Until then /blog uses the starter categories.</div>`}
+        ${data.orphans && data.orphans.posts ? `<div class="panel warn-panel soft" role="status"><strong>${data.orphans.posts} post${data.orphans.posts === 1 ? '' : 's'} still reference${data.orphans.posts === 1 ? 's' : ''} deleted categor${data.orphans.ids.length === 1 ? 'y' : 'ies'}</strong> (${escapeHtml(data.orphans.ids.join(', '))}). They are already ignored on /blog; cleaning up removes the stale ids and changes nothing else. <button class="icon-btn" id="reconcile">Clean up</button></div>` : ''}
         <p class="help-line cat-intro">Categories are the editorial groupings shown under “Browse by category” on /blog. Assign them to posts in the post editor. <em>Auto-match tags</em> only apply to older posts that have never been given categories explicitly.</p>
         <div class="panel post-table cat-table">
           ${list.length ? rows : '<div class="empty-panel"><strong>No categories yet</strong>Create one to start grouping posts on /blog.</div>'}
         </div>
       </div>`;
     $('#signout').addEventListener('click', signOut);
+    const rec = $('#reconcile');
+    if (rec) rec.addEventListener('click', async () => {
+      rec.disabled = true;
+      try { const r = await api('/api/admin/categories/reconcile', { method: 'POST' }); toast(`Cleaned up ${r.postsUpdated} post${r.postsUpdated === 1 ? '' : 's'}`); showCategories(); }
+      catch (err) { rec.disabled = false; handleFatal(err); }
+    });
     $('#new-cat').addEventListener('click', () => categoryDialog(null, data.icons).then((ok) => ok && showCategories()));
     $('.cat-table').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-act]');
@@ -693,9 +731,10 @@
         if (act === 'edit') { if (await categoryDialog(cat, data.icons)) showCategories(); return; }
         if (act === 'delete') {
           const used = cat.published + cat.drafts;
-          if (!(await confirmDialog(`Delete “${cat.name}”?`, `${used ? `It is assigned to ${used} post${used === 1 ? '' : 's'}; those posts stay published and keep their tags, they just leave this category. ` : ''}This cannot be undone.`, 'Delete'))) return;
-          await api(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          toast('Category deleted'); showCategories(); return;
+          if (!(await confirmDialog(`Delete “${cat.name}”?`, `${used ? `It is removed from ${used} post${used === 1 ? '' : 's'}; their content, tags and status are unchanged. ` : ''}This cannot be undone.`, 'Delete'))) return;
+          const r = await api(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          toast(r.cleanupPending ? r.warning : `Category deleted${r.postsUpdated ? ` and removed from ${r.postsUpdated} post${r.postsUpdated === 1 ? '' : 's'}` : ''}`, Boolean(r.cleanupPending));
+          showCategories(); return;
         }
         // reorder: renumber everything 1..n in the new order, saving only what changed
         const ids = list.map((c) => c.id);

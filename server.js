@@ -737,6 +737,19 @@ async function discoverBoot() {
   return { discover: d, latest: { posts: latest.posts, next: latest.next, total: latest.total } };
 }
 
+/** Category ids that posts reference explicitly but that are no longer in the registry. */
+async function orphanCategoryRefs(registry) {
+  if (!categories.available) return { ids: [], posts: 0 };
+  const known = new Set(registry.map((c) => c.id));
+  const ids = new Set();
+  let posts = 0;
+  for (const p of await store.summaries()) {
+    const gone = Array.isArray(p.categories) ? p.categories.filter((c) => !known.has(c)) : [];
+    if (gone.length) { posts += 1; gone.forEach((c) => ids.add(c)); }
+  }
+  return { ids: [...ids], posts };
+}
+
 /** A full post with its resolved categories (and, for the admin, whether they were derived from tags). */
 async function withCategories(post, { admin = false } = {}) {
   const registry = await categories.list();
@@ -927,7 +940,7 @@ const server = http.createServer(async (req, res) => {
         const inCat = posts.filter((p) => p.categories.includes(c.id));
         return { ...c, published: inCat.filter(isPublished).length, drafts: inCat.filter((p) => !isPublished(p)).length };
       });
-      return sendJson(res, 200, { categories: list, icons: categories.ICONS, available: categories.available, backend: categories.backend });
+      return sendJson(res, 200, { categories: list, icons: categories.ICONS, available: categories.available, backend: categories.backend, orphans: await orphanCategoryRefs(registry) });
     }
     if (urlPath === '/api/admin/categories' && method === 'POST') {
       let body;
@@ -945,10 +958,27 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Could not save: storage unavailable.' }); }
     }
     if (catMatch && method === 'DELETE') {
+      // Registry first, then associations: if the cleanup fails, the leftover ids are harmless (unknown ids are
+      // ignored everywhere) and show up as orphans in the admin, where one click removes them.
+      let removed;
+      try { removed = await categories.remove(catMatch[1]); } catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Storage unavailable. Try again.' }); }
+      if (!removed) return sendJson(res, 404, { error: 'Category not found' });
       try {
-        // Posts keep the dangling id harmlessly (unknown ids are ignored everywhere) until they are next saved.
-        return (await categories.remove(catMatch[1])) ? sendJson(res, 200, { deleted: catMatch[1] }) : sendJson(res, 404, { error: 'Category not found' });
-      } catch (e) { return sendJson(res, e.status || 503, { error: e.status ? e.message : 'Storage unavailable. Try again.' }); }
+        const r = await store.stripCategories([catMatch[1]]);
+        return sendJson(res, 200, { deleted: catMatch[1], postsUpdated: r.updated });
+      } catch (e) {
+        return sendJson(res, 200, { deleted: catMatch[1], postsUpdated: e.updated || 0, cleanupPending: true, warning: 'Category deleted, but some posts still reference it. Use “Clean up” on the Categories page to finish.' });
+      }
+    }
+    if (urlPath === '/api/admin/categories/reconcile' && method === 'POST') {
+      if (!categories.available) return sendJson(res, 503, { error: 'Categories table is missing: run the categories migration first.' });
+      const { ids } = await orphanCategoryRefs(await categories.list());
+      try {
+        const r = await store.stripCategories(ids);
+        return sendJson(res, 200, { removedIds: ids, postsUpdated: r.updated });
+      } catch (e) {
+        return sendJson(res, 503, { error: e.partial ? `${e.failed.length} post(s) could not be updated. Try again.` : 'Storage unavailable. Try again.', postsUpdated: e.updated || 0 });
+      }
     }
     const featMatch = urlPath.match(/^\/api\/admin\/blogs\/([a-zA-Z0-9_-]+)\/featured$/);
     if (featMatch && method === 'PUT') {
@@ -958,22 +988,35 @@ const server = http.createServer(async (req, res) => {
       try { post = await store.get(featMatch[1]); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
       if (!post) return sendJson(res, 404, { error: 'Post not found' });
       const featured = body.featured === true;
-      const next = { ...post, featured, featuredOrder: featured ? sanitizeFeaturedOrder(body.featuredOrder ?? post.featuredOrder ?? null) : null };
+      let order = featured ? sanitizeFeaturedOrder(body.featuredOrder ?? post.featuredOrder ?? null) : null;
+      if (featured && order === null) {
+        // new picks go to the end of the current list (drafts included, so a scheduled draft keeps its slot)
+        const all = await store.summaries();
+        order = Math.min(999, all.reduce((m, p) => (p.featured === true && p.id !== post.id ? Math.max(m, p.featuredOrder || 0) : m), 0) + 1);
+      }
+      const next = { ...post, featured, featuredOrder: order };
       try { await store.update(next); } catch { return sendJson(res, 503, { error: 'Storage unavailable. Try again.' }); }
       return sendJson(res, 200, { id: post.id, featured: next.featured, featuredOrder: next.featuredOrder });
     }
     if (urlPath === '/api/admin/featured/order' && method === 'PUT') {
       let body;
       try { body = await readJsonBody(req); } catch { return sendJson(res, 400, { error: 'Invalid request' }); }
-      const ids = Array.isArray(body.ids) ? body.ids.map(String).filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)).slice(0, 50) : [];
+      const raw = Array.isArray(body.ids) ? body.ids.map(String).filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)) : [];
+      const ids = [...new Set(raw)].slice(0, 100);
       if (!ids.length) return sendJson(res, 400, { error: 'Send the featured post ids in order.' });
+      // The whole list is sent every time, so repeating a request (e.g. after a failure) converges on the same order.
+      const featuredIds = new Set((await store.summaries()).filter((p) => p.featured === true).map((p) => p.id));
+      const unknown = ids.filter((id) => !featuredIds.has(id));
+      const missing = [...featuredIds].filter((id) => !ids.includes(id));
+      // The list must be exactly the current featured set, so a stale page can never leave two posts sharing a slot.
+      if (unknown.length || missing.length) return sendJson(res, 409, { error: 'The featured list changed in the meantime. Reload and try again.', unknown, missing });
       try {
-        for (let i = 0; i < ids.length; i += 1) {
-          const post = await store.get(ids[i]);
-          if (post && post.featured === true && post.featuredOrder !== i + 1) await store.update({ ...post, featuredOrder: i + 1 });
-        }
-      } catch { return sendJson(res, 503, { error: 'Storage unavailable. Some positions may not have been saved; try again.' }); }
-      return sendJson(res, 200, { ordered: ids.length });
+        const r = await store.setFeaturedOrder(ids);
+        return sendJson(res, 200, { ordered: ids.length, updated: r.updated, atomic: r.atomic });
+      } catch (e) {
+        if (e.partial) return sendJson(res, 503, { error: 'Some positions could not be saved. Retrying is safe.', partial: true, failed: e.failed, updated: e.updated });
+        return sendJson(res, 503, { error: 'Storage unavailable. The order may not have been saved; retrying is safe.' });
+      }
     }
 
     if (urlPath === '/api/admin/export' && method === 'GET') {
