@@ -2243,3 +2243,27 @@ a.repo-row:hover { border-color: var(--border-hover); transform: translateY(-1px
 :is(html.no3d, html.fb-globe) .contact:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -16px rgba(56, 226, 216, 0.45); }
 @media (max-width: 520px) { :is(html.no3d, html.fb-globe) .connect-stage .contact-list { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .fb-core, .fb-blk, .fb-node, .fb-cell, .fb-slab, .fb-flow, .fb-path, .fb-beam { animation-duration: 6s; } }
+
+/* ---------- Preloader (preload.js) ---------- */
+#preloader { display: none; }
+html.preloading { overflow: hidden; }
+html.preloading #preloader {
+  position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: var(--bg); opacity: 0; animation: plIn 0.25s ease 0.15s forwards;
+  transition: opacity 0.35s ease;
+}
+html.preloading.pl-out #preloader { opacity: 0 !important; animation: none; pointer-events: none; }
+@keyframes plIn { to { opacity: 1; } }
+.pl-core { position: relative; width: 120px; height: 120px; display: grid; place-items: center; }
+.pl-orbit { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.pl-ring { stroke: rgba(var(--ink-rgb), 0.22); stroke-width: 1; transform-origin: 60px 60px; }
+.pl-ring.r1 { animation: plSpin 6s linear infinite; stroke: #e14258; stroke-opacity: 0.7; }
+.pl-ring.r2 { transform: rotate(60deg); animation: plSpin2 7.5s linear infinite; stroke: #38e2d8; stroke-opacity: 0.6; }
+.pl-ring.r3 { transform: rotate(120deg); }
+.pl-dot { fill: #38e2d8; transform-origin: 60px 60px; animation: plSpin 2.4s linear infinite; filter: drop-shadow(0 0 6px #38e2d8); }
+.pl-sp { font: 700 26px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--text-strong); letter-spacing: 0.04em; }
+@keyframes plSpin { to { transform: rotate(360deg); } }
+@keyframes plSpin2 { from { transform: rotate(60deg); } to { transform: rotate(420deg); } }
+.pl-bar { width: 160px; height: 2px; background: rgba(var(--ink-rgb), 0.12); border-radius: 2px; overflow: hidden; }
+.pl-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e14258, #38e2d8); transform: scaleX(0.06); transform-origin: left; transition: transform 0.3s ease; }
+.pl-label { font: 500 11px/1 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(var(--ink-rgb), 0.5); }

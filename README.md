@@ -123,3 +123,9 @@ The reason is logged to the console as `[3d] using 2D fallback...`.
 ## Thanks For Visiting!!!
 
 <img width="1200" height="676" alt="HFeCUuaXsAAKRiD" src="https://github.com/user-attachments/assets/570965f0-1532-4d0b-9183-8a503e577512" />
+
+## Preloader & asset caching
+
+`public/preload.js` shows a small themed loader (orbiting rings + progress bar) until the page's load event, web fonts, three.js + every 3D scene (built and drawn for a few frames, so shaders are compiled) and the `/api/github` + `/api/leetcode` responses are all ready, then fades out. It fades in only after 150 ms (fast/repeat loads never see it), is skipped for `?3d=off` and reduced-motion, and releases the page after a 4 s hard cap.
+
+`server.js` rewrites `index.html` so first-party scripts, CSS and three.js carry `?v=<hash>`; versioned URLs are served `immutable` for a year, so repeat visits cost no network. Benchmark: `node scripts/bench-preload.js http://127.0.0.1:3000 5`.

@@ -15,9 +15,12 @@
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const root = document.documentElement;
+  const assetVer = (((document.currentScript && document.currentScript.src) || '').match(/[?&]v=([0-9a-f]+)/) || [])[1];
+  /** Tells the preloader (preload.js) that the 3D layer is warmed up, or has settled on the 2D fallback. */
+  const ready = () => { window.__sp3d = true; document.dispatchEvent(new Event('sp:3d')); };
   /** Switches one scene (or all, with no argument) to its 2D fallback. */
   const fail = (name, why) => {
-    if (name) root.classList.add(`fb-${name}`); else root.classList.add('no3d');
+    if (name) root.classList.add(`fb-${name}`); else { root.classList.add('no3d'); ready(); }
     try { console.info(`[3d] using 2D fallback${name ? ` for ${name}` : ''}${why ? `: ${why}` : ''}`); } catch { /* ignore */ }
   };
 
@@ -54,17 +57,11 @@
   const probeIssue = probeWebGL();
   if (probeIssue) { fail(null, probeIssue); return; }
 
-  let started = false;
-  const gate = new IntersectionObserver((entries) => {
-    if (!started && entries.some((e) => e.isIntersecting)) {
-      started = true;
-      gate.disconnect();
-      import('/vendor/three/three.module.min.js')
-        .then((THREE) => { try { boot(THREE); } catch (e) { fail(null, `boot failed: ${e && e.message}`); } })
-        .catch((e) => fail(null, `three.js failed to load: ${e && e.message}`));
-    }
-  }, { rootMargin: '900px 0px' });
-  [stackSec, interests, connect].forEach((el) => el && gate.observe(el));
+  /* Start right away (the preloader covers the wait): fetch three.js, build every scene, and draw a few frames so shaders
+     are compiled and buffers uploaded before the visitor can scroll to them. */
+  import(`/vendor/three/three.module.min.js${assetVer ? `?v=${assetVer}` : ''}`)
+    .then((THREE) => { try { boot(THREE); } catch (e) { fail(null, `boot failed: ${e && e.message}`); } })
+    .catch((e) => fail(null, `three.js failed to load: ${e && e.message}`));
 
   /* ------------------------------------------------------------------ */
   function boot(THREE) {
@@ -1088,13 +1085,16 @@
     /* ---------- single shared render loop ---------- */
     const clock = new THREE.Clock();
     let prev = 0;
+    let warm = true, warmFrames = 0;
     (function loop() {
       requestAnimationFrame(loop);
       const now = clock.getElapsedTime();
       const dt = Math.min(now - prev, 0.1); prev = now;
       const t = now * TS;
       for (const e of tickers) {
-        if (!e.visible || e.dead) continue;
+        if (e.dead) continue;
+        if (warm && !e.visible) { try { e.tick(t, dt * TS); } catch { /* an unlaid-out scene may throw while warming: judge it once it is on screen */ } continue; }
+        if (!e.visible) continue;
         try {
           e.tick(t, dt * TS);
           if (e.renderer && e.frames < 12 && ++e.frames === 12) {
@@ -1104,6 +1104,7 @@
           }
         } catch (err) { e.dead = true; fail(e.name, err && err.message); }
       }
+      if (warm && ++warmFrames >= 3) { warm = false; ready(); }
     })();
   }
 })();
