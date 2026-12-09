@@ -1,14 +1,19 @@
 /* Preloader: holds the first paint just long enough for everything the 3D page needs to be ready, then fades away.
    Waits for: window load (CSS, fonts, images), web fonts, three.js + every scene built and drawn (immersive.js -> "sp:3d"),
    and the /api/github + /api/leetcode responses (started here, consumed by app.js).
-   Never blocks for long: fast loads never show it (it fades in after 150 ms), and a hard cap releases the page after 4 s. */
+   Never blocks for long: repeat visits that load instantly never show it (150 ms grace), and a hard cap releases the page after 8 s. */
 (function () {
   'use strict';
   var root = document.documentElement;
   var skip = false;
   try {
-    skip = /[?&]3d=off\b/.test(location.search) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    skip = /[?&]3d=off\b/.test(location.search);
   } catch (e) { /* ignore */ }
+  /* First-ever visit (nothing cached): show the loader at once so there is never a blank screen. Return visits get a 150 ms grace
+     period, so a fully cached load never flashes it. Reduced-motion users get the same loader, just without animation (CSS). */
+  var seen = false;
+  try { seen = localStorage.getItem('sp-seen') === '1'; } catch (e) { /* private mode */ }
+  if (seen) root.classList.add('pl-grace');
 
   var t0 = performance.now();
   var sp = window.__sp = { ms: null, reason: null };
@@ -38,14 +43,14 @@
     finished = true;
     sp.ms = Math.round(performance.now() - t0);
     sp.reason = reason;
-    try { performance.mark('preloader-done'); } catch (e) { /* ignore */ }
+    try { performance.mark('preloader-done'); localStorage.setItem('sp-seen', '1'); } catch (e) { /* ignore */ }
     var el = document.getElementById('preloader');
     var fill = document.getElementById('pl-fill');
     if (fill) fill.style.transform = 'scaleX(1)';
     root.classList.add('pl-out');
-    var remove = function () { root.classList.remove('preloading', 'pl-out'); if (el && el.parentNode) el.parentNode.removeChild(el); };
+    var remove = function () { root.classList.remove('preloading', 'pl-out', 'pl-grace'); if (el && el.parentNode) el.parentNode.removeChild(el); };
     /* A preloader that was never shown (fast load) is removed at once; a visible one fades first. */
-    if (el && getComputedStyle(el).opacity > 0.05 && sp.ms > 150) setTimeout(remove, 380); else remove();
+    if (el && getComputedStyle(el).opacity > 0.05 && (sp.ms > 150 || !seen)) setTimeout(remove, 380); else remove();
   }
   function check() {
     paint();
@@ -58,6 +63,6 @@
   dataDone.then(mark('data'));
   if (window.__sp3d) steps.scenes = true; else document.addEventListener('sp:3d', mark('scenes'));
 
-  setTimeout(function () { finish('timeout'); }, 4000);
+  setTimeout(function () { finish('timeout'); }, 8000);
   document.addEventListener('DOMContentLoaded', paint);
 })();
